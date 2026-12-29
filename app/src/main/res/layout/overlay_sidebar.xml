@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="290dp"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="320dp"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_sidebar_panel"
-    android:scrollbars="none">
+    android:background="@drawable/bg_gt_panel"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="16dp">
 
+    <!-- ==================== VIEW 1: MAIN GAME TURBO GRID ==================== -->
     <LinearLayout
+        android:id="@+id/panelMain"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="14dp">
+        android:orientation="vertical">
 
-        <!-- Header -->
+        <!-- Header matching screenshot: Yellow GAMETURBO logo + right FPS/Hz badge -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -22,356 +25,832 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:letterSpacing="0.06"
-                android:text="⚡ HYPERTURBO X"
-                android:textColor="@color/neon_cyan"
-                android:textSize="14sp"
+                android:fontFamily="sans-serif-black"
+                android:letterSpacing="0.08"
+                android:text="HYPERTURBO"
+                android:textColor="#FFD52E"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/tvGtTelemetryTop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp"
+                android:text="120 FPS • 35°C ▸"
+                android:textColor="#E6FFFFFF"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnSidebarClose"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_tile"
+                android:id="@+id/btnGtClose"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
                 android:gravity="center"
                 android:text="✕"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textColor="#CCFFFFFF"
+                android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- Mini Telemetry -->
+        <!-- Signature gold hairline divider -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1.5dp"
+            android:layout_marginTop="8dp"
+            android:background="#E6FFD52E" />
+
+        <!-- Top 2-column action bar (Games | Performance mode) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_tile"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingVertical="8dp">
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/btnGtGames"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="42dp"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
+
+                <ImageView
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:src="@drawable/ic_nav_games" />
+
                 <TextView
-                    android:id="@+id/tvSbFps"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="120"
-                    android:textColor="@color/neon_green"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="FPS/Hz"
-                    android:textColor="@color/text_muted"
-                    android:textSize="9sp" />
+                    android:layout_marginStart="10dp"
+                    android:text="Games"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/btnGtPerf"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="42dp"
                 android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:id="@+id/tvSbTemp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="36°C"
-                    android:textColor="@color/neon_amber"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="TEMP"
-                    android:textColor="@color/text_muted"
-                    android:textSize="9sp" />
-            </LinearLayout>
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:id="@+id/tvSbRam"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="4.2G"
-                    android:textColor="@color/neon_cyan"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="FREE RAM"
-                    android:textColor="@color/text_muted"
-                    android:textSize="9sp" />
-            </LinearLayout>
+                <ImageView
+                    android:id="@+id/ivGtPerfIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/ic_gt_cpu" />
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:id="@+id/tvSbPing"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="--"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="PING ms"
-                    android:textColor="@color/text_muted"
-                    android:textSize="9sp" />
+                    android:layout_marginStart="10dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Performance"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvGtPerfLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Turbo Boost"
+                        android:textColor="#FFD52E"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Boost Button -->
+        <!-- Mini status toast line -->
         <TextView
-            android:id="@+id/btnSbBoost"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_tile_selected"
-            android:gravity="center"
-            android:text="🚀 TURBO BOOST (RAM CLEAN)"
-            android:textColor="@color/neon_cyan"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <!-- Status feedback -->
-        <TextView
-            android:id="@+id/tvSbStatus"
+            android:id="@+id/tvGtToast"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_gt_chip"
             android:gravity="center"
-            android:text="গেমিংয়ের জন্য প্রস্তুত"
-            android:textColor="@color/neon_green"
+            android:paddingVertical="4dp"
+            android:text="RAM ক্লিন হয়েছে"
+            android:textColor="#FFD52E"
             android:textSize="10sp"
             android:visibility="gone" />
 
-        <!-- Quick Toggle Grid Row 1 -->
+        <!-- ROW 1: Clear memory | Voice changer | Timer | DND -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/btnSbCrosshair"
+            <!-- Clear Memory -->
+            <LinearLayout
+                android:id="@+id/tileBoost"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@drawable/bg_tile"
                 android:gravity="center"
-                android:text="Aim: OFF"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleBoost"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_rocket" />
+                </FrameLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Clear\nmemory"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
 
-            <TextView
-                android:id="@+id/btnSbCrosshairStyle"
+            <!-- Voice Changer -->
+            <LinearLayout
+                android:id="@+id/tileVoice"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@drawable/bg_tile"
                 android:gravity="center"
-                android:text="Style: Gap"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleVoice"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_nav_voice" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblVoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Voice\nchanger"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Timer -->
+            <LinearLayout
+                android:id="@+id/tileTimer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleTimer"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_timer" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblTimer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Timer"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- DND -->
+            <LinearLayout
+                android:id="@+id/tileDnd"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleDnd"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_dnd" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblDnd"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="DND"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Quick Toggle Grid Row 2 -->
+        <!-- ROW 2: Color enhance | Crosshair | FPS HUD | Settings -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <!-- Color Enhance -->
+            <LinearLayout
+                android:id="@+id/tileColor"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleColor"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_nav_color" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblColor"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Color\nenhance"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Crosshair -->
+            <LinearLayout
+                android:id="@+id/tileAim"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleAim"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_nav_crosshair" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblAim"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Crosshair"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- FPS HUD -->
+            <LinearLayout
+                android:id="@+id/tileHud"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleHud"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_fps" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblHud"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="FPS HUD"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Settings -->
+            <LinearLayout
+                android:id="@+id/tileSettings"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_nav_setup" />
+                </FrameLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Settings"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ROW 3: Ping | Wi-Fi | Brightness | Sound FX -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <!-- Ping -->
+            <LinearLayout
+                android:id="@+id/tilePing"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <TextView
+                        android:id="@+id/tvTilePingVal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:text="--"
+                        android:textColor="#00E676"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Ping ms"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Wi-Fi -->
+            <LinearLayout
+                android:id="@+id/tileWifi"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_wifi" />
+                </FrameLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Wi-Fi"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Brightness -->
+            <LinearLayout
+                android:id="@+id/tileBrightness"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleBrightness"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_brightness" />
+                </FrameLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Brightness"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <!-- Sound FX -->
+            <LinearLayout
+                android:id="@+id/tileSound"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+                <FrameLayout
+                    android:id="@+id/circleSound"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_gt_circle">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gt_sound" />
+                </FrameLayout>
+                <TextView
+                    android:id="@+id/lblSound"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Sound FX"
+                    android:textColor="#D9FFFFFF"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Expandable Quick Strip for Brightness / Volume -->
+        <LinearLayout
+            android:id="@+id/stripBrightness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_gt_chip"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/tvStripBrightLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Screen Brightness"
+                android:textColor="#CCFFFFFF"
+                android:textSize="10sp" />
+            <SeekBar
+                android:id="@+id/seekGtBrightness"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="235"
+                android:progressTint="#FFD52E"
+                android:thumbTint="#FFD52E" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Game Volume"
+                android:textColor="#CCFFFFFF"
+                android:textSize="10sp" />
+            <SeekBar
+                android:id="@+id/seekGtVolume"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:progressTint="#1A84FF"
+                android:thumbTint="#1A84FF" />
+        </LinearLayout>
+
+        <!-- Expandable Quick Strip for Soundboard FX -->
+        <LinearLayout
+            android:id="@+id/stripSoundFx"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+            <TextView android:id="@+id/sbFxPing" android:layout_width="0dp" android:layout_height="34dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="@drawable/bg_gt_chip" android:gravity="center" android:text="Ping" android:textColor="#FFFFFF" android:textSize="10sp" />
+            <TextView android:id="@+id/sbFxLaser" android:layout_width="0dp" android:layout_height="34dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="@drawable/bg_gt_chip" android:gravity="center" android:text="Laser" android:textColor="#FFFFFF" android:textSize="10sp" />
+            <TextView android:id="@+id/sbFxHorn" android:layout_width="0dp" android:layout_height="34dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="@drawable/bg_gt_chip" android:gravity="center" android:text="Horn" android:textColor="#FFFFFF" android:textSize="10sp" />
+            <TextView android:id="@+id/sbFxSiren" android:layout_width="0dp" android:layout_height="34dp" android:layout_marginEnd="4dp" android:layout_weight="1" android:background="@drawable/bg_gt_chip" android:gravity="center" android:text="Siren" android:textColor="#FFFFFF" android:textSize="10sp" />
+            <TextView android:id="@+id/sbFxBoom" android:layout_width="0dp" android:layout_height="34dp" android:layout_weight="1" android:background="@drawable/bg_gt_chip" android:gravity="center" android:text="Boom" android:textColor="#FFFFFF" android:textSize="10sp" />
+        </LinearLayout>
+
+        <!-- Subtle footer stats + exit -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/tvGtFooterStats"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Free RAM: -- GB • Batt --%"
+                android:textColor="#88FFFFFF"
+                android:textSize="10sp" />
+            <TextView
+                android:id="@+id/btnGtExitOverlay"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="3dp"
+                android:text="Exit"
+                android:textColor="#FF6B81"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- ==================== VIEW 2: IN-GAME VOICE CHANGER SUB-PANEL ==================== -->
+    <LinearLayout
+        android:id="@+id/panelVoice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/btnVoiceBack"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="#FFD52E"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="VOICE CHANGER (14)"
+                android:textColor="#FFD52E"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnVoiceOpenFull"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_gt_chip"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="Studio ↗"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1.2dp"
             android:layout_marginTop="6dp"
-            android:orientation="horizontal">
+            android:background="#AAFFD52E" />
 
-            <TextView
-                android:id="@+id/btnSbColor"
-                android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="Color: OFF"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnSbHud"
-                android:layout_width="0dp"
-                android:layout_height="42dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="HUD: ON"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Quick Toggle Grid Row 3 -->
-        <LinearLayout
+        <ProgressBar
+            android:id="@+id/ovVoiceLevel"
+            style="@android:style/Widget.ProgressBar.Horizontal"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btnSbDnd"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="DND: OFF"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnSbVoiceStudio"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="🎙 Voice FX"
-                android:textColor="@color/neon_purple"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Sliders -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="VOLUME"
-            android:textColor="@color/text_muted"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <SeekBar
-            android:id="@+id/seekSbVolume"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:progressTint="@color/neon_cyan"
-            android:thumbTint="@color/neon_cyan" />
+            android:layout_height="5dp"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progressBackgroundTint="#22FFFFFF"
+            android:progressTint="#FFD52E" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/tvOvVoiceStatus"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="COLOR INTENSITY (MAX 32%)"
-            android:textColor="@color/text_muted"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:gravity="center"
+            android:text="সিলেক্ট করে Rec / Live Monitor চাপুন"
+            android:textColor="#BBFFFFFF"
+            android:textSize="10sp" />
 
-        <SeekBar
-            android:id="@+id/seekSbColorAlpha"
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/ovVoiceGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:max="32"
-            android:progressTint="@color/neon_amber"
-            android:thumbTint="@color/neon_amber" />
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/btnOvVoiceRec"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_gt_chip"
+                android:gravity="center"
+                android:text="● Rec"
+                android:textColor="#FF6B81"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnOvVoicePlay"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_gt_chip"
+                android:gravity="center"
+                android:text="▶ Play"
+                android:textColor="#00E676"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnOvVoiceLive"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_gt_chip"
+                android:gravity="center"
+                android:text="🎧 Live"
+                android:textColor="#1A84FF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
-        <!-- Soundboard FX -->
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="রুট ছাড়া গেমের লাইভ মাইকে ইনজেক্ট হয় না (হেডফোনে Live / WAV)"
+            android:textColor="#99FFD52E"
+            android:textSize="9sp" />
+    </LinearLayout>
+
+    <!-- ==================== VIEW 3: IN-GAME COLOR ENHANCE SUB-PANEL ==================== -->
+    <LinearLayout
+        android:id="@+id/panelColor"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/btnColorBack"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="#FFD52E"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="COLOR ENHANCE PRO"
+                android:textColor="#FFD52E"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnColorToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_gt_chip"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="OFF"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1.2dp"
+            android:layout_marginTop="6dp"
+            android:background="#AAFFD52E" />
+
+        <LinearLayout
+            android:id="@+id/ovColorGrid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/tvOvColorTint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="QUICK SOUNDBOARD FX"
-            android:textColor="@color/text_muted"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:text="Color Intensity: 10%"
+            android:textColor="#CCFFFFFF"
+            android:textSize="10sp" />
+        <SeekBar
+            android:id="@+id/seekOvColorTint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="24"
+            android:progressTint="#FFD52E"
+            android:thumbTint="#FFD52E" />
+
+        <TextView
+            android:id="@+id/tvOvShadowLift"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Shadow Lift (অন্ধকার স্পষ্ট): 8%"
+            android:textColor="#CCFFFFFF"
+            android:textSize="10sp" />
+        <SeekBar
+            android:id="@+id/seekOvShadowLift"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="18"
+            android:progressTint="#FFFFFF"
+            android:thumbTint="#FFFFFF" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:orientation="horizontal">
-
             <TextView
-                android:id="@+id/btnFxPing"
+                android:id="@+id/btnOvVignette"
                 android:layout_width="0dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_tile"
+                android:background="@drawable/bg_gt_chip"
                 android:gravity="center"
-                android:text="Ping"
-                android:textColor="@color/neon_cyan"
+                android:text="Vignette: ON"
+                android:textColor="#FFFFFF"
                 android:textSize="10sp" />
-
             <TextView
-                android:id="@+id/btnFxLaser"
+                android:id="@+id/btnOvDisplaySettings"
                 android:layout_width="0dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="34dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_tile"
+                android:background="@drawable/bg_gt_chip"
                 android:gravity="center"
-                android:text="Laser"
-                android:textColor="@color/neon_green"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/btnFxHorn"
-                android:layout_width="0dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="Horn"
-                android:textColor="@color/neon_amber"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/btnFxBoom"
-                android:layout_width="0dp"
-                android:layout_height="32dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_tile"
-                android:gravity="center"
-                android:text="Boom"
-                android:textColor="@color/neon_red"
+                android:text="Display Color ↗"
+                android:textColor="#1A84FF"
                 android:textSize="10sp" />
         </LinearLayout>
-
-        <!-- Stop button -->
-        <TextView
-            android:id="@+id/btnSbStop"
-            android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_tile"
-            android:gravity="center"
-            android:text="EXIT OVERLAY"
-            android:textColor="@color/neon_red"
-            android:textSize="11sp"
-            android:textStyle="bold" />
     </LinearLayout>
-</ScrollView>
+</FrameLayout>

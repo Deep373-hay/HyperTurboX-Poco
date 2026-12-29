@@ -95,8 +95,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleOpenTabIntent(intent: Intent?) {
-        if (intent?.getStringExtra("open_tab") == "voice") {
-            binding.bottomNav.selectedItemId = R.id.nav_voice
+        when (intent?.getStringExtra("open_tab")) {
+            "games" -> binding.bottomNav.selectedItemId = R.id.nav_games
+            "aim" -> binding.bottomNav.selectedItemId = R.id.nav_crosshair
+            "color" -> binding.bottomNav.selectedItemId = R.id.nav_color
+            "voice" -> binding.bottomNav.selectedItemId = R.id.nav_voice
+            "setup" -> binding.bottomNav.selectedItemId = R.id.nav_setup
         }
     }
 
@@ -503,11 +507,13 @@ class MainActivity : AppCompatActivity() {
     private fun setupColorTab() {
         binding.switchColorFilter.isChecked = prefs.colorEnabled
         binding.switchColorFilter.setOnCheckedChangeListener { _, isChecked ->
-            prefs.colorEnabled = isChecked
             if (isChecked && prefs.colorPreset == ColorPreset.OFF.id) {
-                prefs.colorPreset = ColorPreset.VIVID.id
-                prefs.colorIntensity = ColorPreset.VIVID.defaultIntensity
+                prefs.applyColorPresetDefaults(ColorPreset.CODM_PRO)
                 binding.seekColorIntensity.progress = prefs.colorIntensity
+                binding.seekShadowLift.progress = prefs.shadowLift
+                binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+            } else {
+                prefs.colorEnabled = isChecked
             }
             updateColorPreview()
             renderColorPresets()
@@ -518,13 +524,29 @@ class MainActivity : AppCompatActivity() {
         renderColorPresets()
 
         binding.seekColorIntensity.progress = prefs.colorIntensity
-        binding.tvColorIntensity.text = "Intensity: ${prefs.colorIntensity}%"
+        binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
         binding.seekColorIntensity.setOnSeekBarChangeListener(simpleSeek { p ->
             prefs.colorIntensity = p
-            binding.tvColorIntensity.text = "Intensity: $p%"
+            binding.tvColorIntensity.text = "Color Intensity: $p%"
             updateColorPreview()
             pushOverlayRefresh()
         })
+
+        binding.seekShadowLift.progress = prefs.shadowLift
+        binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
+        binding.seekShadowLift.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.shadowLift = p
+            binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): $p%"
+            updateColorPreview()
+            pushOverlayRefresh()
+        })
+
+        binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+        binding.switchColorVignette.setOnCheckedChangeListener { _, checked ->
+            prefs.vignetteEnabled = checked
+            updateColorPreview()
+            pushOverlayRefresh()
+        }
 
         binding.seekRgbR.progress = prefs.customR
         binding.seekRgbG.progress = prefs.customG
@@ -552,7 +574,33 @@ class MainActivity : AppCompatActivity() {
             pushOverlayRefresh()
         })
 
+        binding.btnOpenDisplayColor.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            } catch (_: Exception) {
+                toast("Display Settings খোলা যায়নি")
+            }
+        }
+
         // Copyable ADB/Shizuku commands for real HyperOS hardware tuning
+        binding.btnCopySatVivid.setOnClickListener {
+            copyCommand(
+                "Saturation 1.25x Vivid",
+                "settings put system display_color_mode 2 && service call SurfaceFlinger 1022 f 1.25"
+            )
+        }
+        binding.btnCopyDisplayVivid.setOnClickListener {
+            copyCommand(
+                "Saturation 1.45x Ultra",
+                "settings put system display_color_mode 2 && service call SurfaceFlinger 1022 f 1.45"
+            )
+        }
+        binding.btnCopySatReset.setOnClickListener {
+            copyCommand(
+                "Saturation Reset 1.0x",
+                "service call SurfaceFlinger 1022 f 1.0"
+            )
+        }
         binding.btnCopy120Hz.setOnClickListener {
             copyCommand(
                 "120Hz + Animation Speed",
@@ -560,16 +608,10 @@ class MainActivity : AppCompatActivity() {
             )
         }
         binding.btnCopyGameMode.setOnClickListener {
-            val targetPkg = lastBoostGamePackage ?: "com.pubg.imobile"
+            val targetPkg = lastBoostGamePackage ?: "com.activision.callofduty.shooter"
             copyCommand(
                 "Game Mode Performance",
                 "cmd game mode performance $targetPkg && cmd game set --fps 120 --downscale 0.9 $targetPkg"
-            )
-        }
-        binding.btnCopyDisplayVivid.setOnClickListener {
-            copyCommand(
-                "Display Saturation Boost",
-                "settings put system display_color_mode 2 && service call SurfaceFlinger 1022 f 1.25"
             )
         }
 
@@ -617,13 +659,12 @@ class MainActivity : AppCompatActivity() {
                         setTextColor(getColor(R.color.text_secondary))
                     })
                     setOnClickListener {
-                        prefs.colorPreset = preset.id
-                        prefs.colorEnabled = preset != ColorPreset.OFF
-                        if (preset != ColorPreset.OFF && preset != ColorPreset.CUSTOM) {
-                            prefs.colorIntensity = preset.defaultIntensity
-                            binding.seekColorIntensity.progress = preset.defaultIntensity
-                            binding.tvColorIntensity.text = "Intensity: ${preset.defaultIntensity}%"
-                        }
+                        prefs.applyColorPresetDefaults(preset)
+                        binding.seekColorIntensity.progress = prefs.colorIntensity
+                        binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
+                        binding.seekShadowLift.progress = prefs.shadowLift
+                        binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
+                        binding.switchColorVignette.isChecked = prefs.vignetteEnabled
                         binding.switchColorFilter.isChecked = prefs.colorEnabled
                         binding.customRgbBox.visibility =
                             if (preset == ColorPreset.CUSTOM) View.VISIBLE else View.GONE
@@ -643,9 +684,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateColorPreview() {
         val preset = ColorPreset.fromId(prefs.colorPreset)
-        binding.colorPreviewTint.setBackgroundColor(prefs.resolvedFilterColor())
+        binding.colorPreviewTint.applyPrefs(prefs)
         binding.tvColorPreviewLabel.text = if (prefs.colorEnabled && preset != ColorPreset.OFF) {
-            "FILTER ACTIVE • ${preset.label.uppercase()} (${prefs.colorIntensity}%)"
+            "ACTIVE • ${preset.label.uppercase()} | Tint ${prefs.colorIntensity}% | Lift ${prefs.shadowLift}%"
         } else {
             "FILTER OFF • NORMAL DISPLAY"
         }
@@ -656,6 +697,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupVoiceTab() {
         renderVoicePresets()
         renderSoundboard()
+
+        binding.switchNoiseGate.isChecked = prefs.noiseGateEnabled
+        binding.switchNoiseGate.setOnCheckedChangeListener { _, checked ->
+            prefs.noiseGateEnabled = checked
+        }
 
         binding.seekVoicePitch.progress = prefs.voicePitchFine + 40
         binding.tvVoicePitchFine.text = "Pitch Fine-Tune: ${prefs.voicePitchFine}%"
@@ -677,17 +723,17 @@ class MainActivity : AppCompatActivity() {
                 voiceEngine.stopRecording()
                 binding.btnVoiceRecord.text = "● Record"
             } else {
-                binding.btnVoiceLive.text = "🎧 Live Monitor"
+                binding.btnVoiceLive.text = "🎧 Live"
                 binding.btnVoicePlay.text = "▶ Play FX"
                 binding.btnVoiceRecord.text = "■ Stop Rec"
-                binding.tvVoiceStatus.text = "কথা বলুন... (সর্বোচ্চ ১৫ সেকেন্ড রেকর্ড হবে)"
+                binding.tvVoiceStatus.text = "কথা বলুন... (সর্বোচ্চ ২০ সেকেন্ড রেকর্ড হবে)"
                 voiceEngine.startRecording(
                     onLevel = { lvl -> runOnUiThread { binding.progressVoiceLevel.progress = lvl } },
                     onFinished = { sec ->
                         runOnUiThread {
                             binding.btnVoiceRecord.text = "● Record"
                             binding.tvVoiceStatus.text =
-                                String.format("রেকর্ড সম্পন্ন (%.1f সেকেন্ড)! এখন যেকোনো প্রিসেট বেছে Play FX চাপুন।", sec)
+                                String.format("রেকর্ড সম্পন্ন (%.1fs)! Play FX চেপে লাইভ ভয়েস সুইচ করুন।", sec)
                         }
                     },
                     onError = { err ->
@@ -710,18 +756,19 @@ class MainActivity : AppCompatActivity() {
                 toast("আগে Record বাটন চেপে কিছু বলুন!")
                 return@setOnClickListener
             }
-            val preset = VoicePreset.fromId(prefs.voicePreset)
             binding.btnVoicePlay.text = "■ Stop"
-            binding.tvVoiceStatus.text = "প্লে হচ্ছে: ${preset.label} ইফেক্ট"
-            voiceEngine.playTransformed(
-                preset = preset,
-                pitchFinePercent = prefs.voicePitchFine,
-                echoFinePercent = prefs.voiceEchoFine,
+            binding.tvVoiceStatus.text =
+                "প্লে হচ্ছে: ${VoicePreset.fromId(prefs.voicePreset).label} (চলাকালেও প্রিসেট বদলান!)"
+            voiceEngine.playTransformedLive(
+                presetProvider = { VoicePreset.fromId(prefs.voicePreset) },
+                pitchFineProvider = { prefs.voicePitchFine },
+                echoFineProvider = { prefs.voiceEchoFine },
+                noiseGateProvider = { prefs.noiseGateEnabled },
                 onLevel = { lvl -> runOnUiThread { binding.progressVoiceLevel.progress = lvl } },
                 onDone = {
                     runOnUiThread {
                         binding.btnVoicePlay.text = "▶ Play FX"
-                        binding.tvVoiceStatus.text = "প্লে শেষ — অন্য প্রিসেট ট্রাই করুন বা Save WAV চাপুন!"
+                        binding.tvVoiceStatus.text = "প্লে শেষ — অন্য ভয়েস ট্রাই করুন বা Save/Share চাপুন!"
                     }
                 }
             )
@@ -731,21 +778,22 @@ class MainActivity : AppCompatActivity() {
             if (!ensureMicPermission()) return@setOnClickListener
             if (voiceEngine.isMonitoring) {
                 voiceEngine.stopLiveMonitor()
-                binding.btnVoiceLive.text = "🎧 Live Monitor"
+                binding.btnVoiceLive.text = "🎧 Live"
                 binding.tvVoiceStatus.text = "লাইভ মনিটর বন্ধ করা হয়েছে"
             } else {
                 binding.btnVoiceRecord.text = "● Record"
                 binding.btnVoicePlay.text = "▶ Play FX"
-                binding.btnVoiceLive.text = "■ Stop Live"
-                binding.tvVoiceStatus.text = "হেডফোন ব্যবহার করুন! লাইভ ভয়েস মনিটর চালু আছে..."
+                binding.btnVoiceLive.text = "■ Stop"
+                binding.tvVoiceStatus.text = "হেডফোন লাগান! কথা বলুন ও প্রিসেট বদলান..."
                 voiceEngine.startLiveMonitor(
                     presetProvider = { VoicePreset.fromId(prefs.voicePreset) },
                     pitchFineProvider = { prefs.voicePitchFine },
                     echoFineProvider = { prefs.voiceEchoFine },
+                    noiseGateProvider = { prefs.noiseGateEnabled },
                     onLevel = { lvl -> runOnUiThread { binding.progressVoiceLevel.progress = lvl } },
                     onError = { err ->
                         runOnUiThread {
-                            binding.btnVoiceLive.text = "🎧 Live Monitor"
+                            binding.btnVoiceLive.text = "🎧 Live"
                             binding.tvVoiceStatus.text = err
                         }
                     }
@@ -754,27 +802,43 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnVoiceSave.setOnClickListener {
-            if (!voiceEngine.hasRecording()) {
-                toast("সেভ করার আগে একটি ভয়েস রেকর্ড করুন!")
-                return@setOnClickListener
-            }
-            val preset = VoicePreset.fromId(prefs.voicePreset)
-            Thread {
-                val path = voiceEngine.saveTransformedWav(
-                    preset,
-                    prefs.voicePitchFine,
-                    prefs.voiceEchoFine
-                )
-                runOnUiThread {
-                    if (path != null) {
-                        binding.tvVoiceStatus.text = "✅ সেভ হয়েছে: $path"
-                        toast("WAV ফাইল সেভ হয়েছে!")
-                    } else {
-                        toast("ফাইল সেভ করতে সমস্যা হয়েছে")
-                    }
-                }
-            }.start()
+            saveCurrentVoice(shareAfter = false)
         }
+
+        binding.btnVoiceShare.setOnClickListener {
+            saveCurrentVoice(shareAfter = true)
+        }
+    }
+
+    private fun saveCurrentVoice(shareAfter: Boolean) {
+        if (!voiceEngine.hasRecording()) {
+            toast("আগে একটি ভয়েস রেকর্ড করুন!")
+            return
+        }
+        val preset = VoicePreset.fromId(prefs.voicePreset)
+        binding.tvVoiceStatus.text = "${preset.label} ভয়েস রেন্ডার হচ্ছে..."
+        Thread {
+            val path = voiceEngine.saveTransformedWav(
+                preset,
+                prefs.voicePitchFine,
+                prefs.voiceEchoFine,
+                prefs.noiseGateEnabled
+            )
+            runOnUiThread {
+                if (path != null) {
+                    binding.tvVoiceStatus.text = "✅ সেভ হয়েছে: $path"
+                    if (shareAfter) {
+                        voiceEngine.buildShareIntent()?.let { share ->
+                            startActivity(Intent.createChooser(share, "Share Voice Clip"))
+                        }
+                    } else {
+                        toast("WAV ফাইল সেভ হয়েছে!")
+                    }
+                } else {
+                    toast("ফাইল সেভ করতে সমস্যা হয়েছে")
+                }
+            }
+        }.start()
     }
 
     private fun renderVoicePresets() {
@@ -802,11 +866,17 @@ class MainActivity : AppCompatActivity() {
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setPadding(dp(6), dp(7), dp(6), dp(7))
                     background = getDrawable(if (selected) R.drawable.bg_tile_selected else R.drawable.bg_tile)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f).apply {
                         marginEnd = if (col < 2) dp(6) else 0
                     }
+                    addView(TextView(context).apply {
+                        text = preset.badge
+                        textSize = 9.5f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(getColor(if (selected) R.color.neon_amber else R.color.neon_cyan))
+                    })
                     addView(TextView(context).apply {
                         text = preset.label
                         textSize = 11f
@@ -824,8 +894,10 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener {
                         prefs.voicePreset = preset.id
                         renderVoicePresets()
-                        if (voiceEngine.hasRecording() && !voiceEngine.isRecording && !voiceEngine.isMonitoring) {
-                            binding.tvVoiceStatus.text = "সিলেক্টেড: ${preset.label} — Play FX চেপে শুনুন!"
+                        binding.tvVoiceStatus.text = if (voiceEngine.isPlaying || voiceEngine.isMonitoring) {
+                            "লাইভ সুইচড: ${preset.label} (${preset.subtitle})"
+                        } else {
+                            "সিলেক্টেড: ${preset.label} — Play FX চেপে শুনুন!"
                         }
                     }
                 }
@@ -912,6 +984,7 @@ class MainActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED
         val nm = getSystemService(NotificationManager::class.java)
         val dndOk = nm.isNotificationPolicyAccessGranted
+        val writeSettingsOk = Settings.System.canWrite(this)
         val pm = getSystemService(PowerManager::class.java)
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
         val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -924,6 +997,11 @@ class MainActivity : AppCompatActivity() {
         }
         addPermRow(c, "Microphone (Voice Changer)", micOk) {
             ensureMicPermission()
+        }
+        addPermRow(c, "Modify System Settings (Brightness Slider)", writeSettingsOk) {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            })
         }
         addPermRow(c, "Notifications (Foreground Service)", notifOk) {
             ensureNotificationPermission()

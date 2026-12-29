@@ -654,7 +654,7 @@
                             android:background="#1A2639" />
                     </LinearLayout>
 
-                    <View
+                    <com.poco.gameturbo.ColorEnhanceOverlayView
                         android:id="@+id/colorPreviewTint"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent" />
@@ -667,7 +667,7 @@
                         android:background="#99000000"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="5dp"
-                        android:text="FILTER PREVIEW • VIVID POP"
+                        android:text="FILTER PREVIEW • CODM CRISP"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -693,14 +693,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Color Enhance Overlay"
+                                android:text="Color Enhance Pro (Layered)"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="HyperOS টাচ-সেফ (সর্বোচ্চ ৩২% অপাসিটি)"
+                                android:text="LUT Tint + Shadow Lift + Contrast Vignette (HyperOS টাচ-সেফ)"
                                 android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
@@ -722,16 +722,51 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Intensity: 12%"
+                        android:text="Color Intensity: 10%"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                     <SeekBar
                         android:id="@+id/seekColorIntensity"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:max="32"
+                        android:max="24"
                         android:progressTint="@color/neon_amber"
                         android:thumbTint="@color/neon_amber" />
+
+                    <TextView
+                        android:id="@+id/tvShadowLift"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Shadow Lift (অন্ধকার কোণা উজ্জ্বল): 8%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                    <SeekBar
+                        android:id="@+id/seekShadowLift"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="18"
+                        android:progressTint="@color/text_primary"
+                        android:thumbTint="@color/text_primary" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Contrast Edge Vignette (সেন্টার ফোকাস)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchColorVignette"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
 
                     <!-- Custom RGB Sliders -->
                     <LinearLayout
@@ -778,6 +813,17 @@
                             android:layout_height="wrap_content"
                             android:max="255" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenDisplayColor"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Open Poco Display Color Scheme Settings ↗"
+                        android:textColor="@color/neon_cyan"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/neon_cyan" />
                 </LinearLayout>
 
                 <!-- Hardware Color & Shizuku/ADB Pro Commands -->
@@ -792,23 +838,65 @@
                         style="@style/SectionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔥 Pro ADB / Shizuku কালার ও FPS বুস্ট" />
+                        android:text="🔥 Real Hardware Saturation (ADB / Shizuku)" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Poco X7 Pro-এর হার্ডওয়্যার স্যাচুরেশন, 120Hz ও গেম মোড ফোর্স করতে নিচের কমান্ড কপি করে Shizuku / Brevent / ADB-তে রান করুন (রুট লাগবে না):"
+                        android:text="Poco X7 Pro-এর আসল GPU কালার স্যাচুরেশন বাড়াতে নিচের কমান্ড কপি করে Shizuku / Brevent / ADB-তে রান করুন (রুট লাগবে না):"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCopySatVivid"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="1.25x Vivid"
+                            android:textColor="@color/neon_amber"
+                            android:textSize="10sp"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="@color/bg_stroke" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCopyDisplayVivid"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="1.45x Ultra"
+                            android:textColor="@color/neon_red"
+                            android:textSize="10sp"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="@color/bg_stroke" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCopySatReset"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="1.0x Reset"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="@color/bg_stroke" />
+                    </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopy120Hz"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="Copy: Force 120Hz + Zero Animation"
+                        android:layout_marginTop="6dp"
+                        android:text="Copy: Force 120Hz + Faster Animations"
                         android:textColor="@color/neon_cyan"
                         app:cornerRadius="10dp"
                         app:strokeColor="@color/bg_stroke" />
@@ -821,17 +909,6 @@
                         android:layout_marginTop="6dp"
                         android:text="Copy: Android Game Performance Mode"
                         android:textColor="@color/neon_green"
-                        app:cornerRadius="10dp"
-                        app:strokeColor="@color/bg_stroke" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCopyDisplayVivid"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Copy: Boost Display Saturation (ADB)"
-                        android:textColor="@color/neon_amber"
                         app:cornerRadius="10dp"
                         app:strokeColor="@color/bg_stroke" />
                 </LinearLayout>
@@ -859,7 +936,7 @@
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_banner_amber"
                     android:padding="12dp"
-                    android:text="⚠ অ্যান্ড্রয়েড সিকিউরিটি নিয়ম: রুট (Root) ছাড়া কোনো থার্ড-পার্টি অ্যাপ সরাসরি গেমের (BGMI/Free Fire) লাইভ মাইক চ্যাটে ভয়েস ইনজেক্ট করতে পারে না। এখানে আপনি ৯টি ভয়েস ইফেক্টে রেকর্ড/প্লে, WAV সেভ, হেডফোনে লাইভ মনিটর এবং সাইডবার সাউন্ডবোর্ড ইউজ করতে পারবেন।"
+                    android:text="⚠ অ্যান্ড্রয়েড সিকিউরিটি নিয়ম: রুট (Root) ছাড়া কোনো থার্ড-পার্টি অ্যাপ সরাসরি গেমের (CODM/BGMI/Free Fire) লাইভ মাইক চ্যাটে ভয়েস ইনজেক্ট করতে পারে না। তবে এখানে 24kHz স্টুডিও DSP ইঞ্জিনে ১৪টি ভয়েস (লাইভ প্লে-সুইচ!), হেডফোনে Live Monitor ও WAV Save/Share করতে পারবেন।"
                     android:textColor="@color/neon_amber"
                     android:textSize="11sp" />
 
@@ -875,7 +952,7 @@
                         style="@style/SectionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🎙 Voice Changer Studio (9 Presets)" />
+                        android:text="🎙 Voice Changer Studio v2 (14 Presets)" />
 
                     <!-- Live Level Meter -->
                     <ProgressBar
@@ -895,7 +972,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:gravity="center"
-                        android:text="প্রিসেট বেছে নিন ও Record চেপে ভয়েস বদলান"
+                        android:text="প্রিসেট বেছে নিন — Play চলাকালেও ভয়েস বদলাতে পারবেন!"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
@@ -941,11 +1018,11 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
                             android:layout_height="44dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:text="🎧 Live Monitor"
+                            android:text="🎧 Live"
                             android:textColor="@color/neon_cyan"
-                            android:textSize="11sp"
+                            android:textSize="10.5sp"
                             app:cornerRadius="12dp"
                             app:strokeColor="@color/neon_cyan" />
 
@@ -954,12 +1031,44 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
                             android:layout_height="44dp"
+                            android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:text="💾 Save WAV"
+                            android:text="💾 Save"
                             android:textColor="@color/neon_purple"
-                            android:textSize="11sp"
+                            android:textSize="10.5sp"
                             app:cornerRadius="12dp"
                             app:strokeColor="@color/neon_purple" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnVoiceShare"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_weight="1"
+                            android:text="↗ Share"
+                            android:textColor="@color/neon_amber"
+                            android:textSize="10.5sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/neon_amber" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Noise Gate (ফ্যান/ব্যাকগ্রাউন্ড নয়েজ কমায়)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchNoiseGate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
                     </LinearLayout>
 
                     <!-- Fine Controls -->

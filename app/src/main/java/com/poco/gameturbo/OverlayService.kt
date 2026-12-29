@@ -1,5 +1,6 @@
 package com.poco.gameturbo
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,10 +8,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -20,10 +23,15 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 class OverlayService : Service() {
@@ -45,17 +53,24 @@ class OverlayService : Service() {
     private lateinit var prefs: GameTurboPrefs
     private lateinit var monitor: SystemMonitor
     private lateinit var audioManager: AudioManager
+    private lateinit var voiceEngine: VoiceChangerEngine
     private val handler = Handler(Looper.getMainLooper())
 
-    private var colorOverlayView: View? = null
+    private var colorOverlayView: ColorEnhanceOverlayView? = null
     private var crosshairOverlayView: CrosshairView? = null
     private var crosshairParams: WindowManager.LayoutParams? = null
 
     private var hudView: View? = null
     private var hudParams: WindowManager.LayoutParams? = null
 
+    private var timerView: View? = null
+    private var timerParams: WindowManager.LayoutParams? = null
+    private var timerSeconds = 0
+    private var timerPaused = false
+
     private var edgeHandleView: View? = null
     private var edgeHandleParams: WindowManager.LayoutParams? = null
+    private var handleOnRight = false
 
     private var sidebarView: View? = null
     private var sidebarParams: WindowManager.LayoutParams? = null
@@ -67,6 +82,10 @@ class OverlayService : Service() {
             if (!isRunning) return
             if (pingCounter % 4 == 0) {
                 monitor.measurePingAsync()
+            }
+            if (prefs.timerHudEnabled && !timerPaused) {
+                timerSeconds++
+                updateTimerView()
             }
             pingCounter++
             updateTelemetryViews()
@@ -82,6 +101,7 @@ class OverlayService : Service() {
         prefs = GameTurboPrefs(this)
         monitor = SystemMonitor(this)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        voiceEngine = VoiceChangerEngine(this)
         createNotificationChannel()
     }
 
@@ -97,7 +117,8 @@ class OverlayService : Service() {
                     syncColorOverlay()
                     syncCrosshairOverlay()
                     syncHudOverlay()
-                    refreshSidebarLabels()
+                    syncTimerOverlay()
+                    refreshSidebarVisuals()
                 }
                 return START_STICKY
             }
@@ -119,13 +140,15 @@ class OverlayService : Service() {
                     setupColorOverlay()
                     setupCrosshairOverlay()
                     setupHudOverlay()
+                    setupTimerOverlay()
                     setupEdgeHandle()
                     handler.post(updateRunnable)
                 } else {
                     syncColorOverlay()
                     syncCrosshairOverlay()
                     syncHudOverlay()
-                    refreshSidebarLabels()
+                    syncTimerOverlay()
+                    refreshSidebarVisuals()
                 }
             }
         }
@@ -151,8 +174,7 @@ class OverlayService : Service() {
                 description = getString(R.string.notif_channel_desc)
                 setShowBadge(false)
             }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
@@ -172,17 +194,17 @@ class OverlayService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_turbo_bolt)
             .setContentTitle(getString(R.string.notif_title))
-            .setContentText(getString(R.string.notif_text))
+            .setContentText("স্লাইড করে HyperTurbo প্যানেল খুলুন")
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(0, "বন্ধ করুন", stopIntent)
             .build()
     }
 
+    // ==================== COLOR ENHANCE LAYERED OVERLAY ====================
+
     private fun setupColorOverlay() {
-        val view = View(this).apply {
-            setBackgroundColor(prefs.resolvedFilterColor())
-        }
+        val view = ColorEnhanceOverlayView(this)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -206,16 +228,16 @@ class OverlayService : Service() {
 
     private fun syncColorOverlay() {
         val v = colorOverlayView ?: return
-        val color = prefs.resolvedFilterColor()
-        v.setBackgroundColor(color)
-        v.visibility = if (color == Color.TRANSPARENT) View.GONE else View.VISIBLE
+        val active = prefs.colorEnabled && ColorPreset.fromId(prefs.colorPreset) != ColorPreset.OFF
+        v.applyPrefs(prefs)
+        v.visibility = if (active) View.VISIBLE else View.GONE
     }
 
+    // ==================== CROSSHAIR OVERLAY ====================
+
     private fun setupCrosshairOverlay() {
-        val view = CrosshairView(this).apply {
-            applyPrefs(prefs)
-        }
-        val sizePx = (96 * resources.displayMetrics.density).toInt()
+        val view = CrosshairView(this).apply { applyPrefs(prefs) }
+        val sizePx = dp(96)
         val params = WindowManager.LayoutParams(
             sizePx,
             sizePx,
@@ -250,6 +272,8 @@ class OverlayService : Service() {
         safeUpdateLayout(v, p)
     }
 
+    // ==================== FPS HUD ====================
+
     private fun setupHudOverlay() {
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_hud, null)
         val params = WindowManager.LayoutParams(
@@ -261,15 +285,10 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 28
-            y = 120
+            x = dp(18)
+            y = dp(48)
         }
-
-        makeDraggable(view, params) {
-            // Optional tap opens sidebar
-            toggleSidebar()
-        }
-
+        makeDraggable(view, params) { toggleSidebar() }
         safeAddView(view, params)
         hudView = view
         hudParams = params
@@ -279,40 +298,127 @@ class OverlayService : Service() {
     private fun syncHudOverlay() {
         val v = hudView ?: return
         v.visibility = if (prefs.fpsHudEnabled) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudTemp).visibility =
-            if (prefs.showTempInHud) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudSep1).visibility =
-            if (prefs.showTempInHud) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudRam).visibility =
-            if (prefs.showRamInHud) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudSep2).visibility =
-            if (prefs.showRamInHud) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudPing).visibility =
-            if (prefs.showPingInHud) View.VISIBLE else View.GONE
-        v.findViewById<View>(R.id.tvHudSep3).visibility =
-            if (prefs.showPingInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudTemp).visibility = if (prefs.showTempInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudSep1).visibility = if (prefs.showTempInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudRam).visibility = if (prefs.showRamInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudSep2).visibility = if (prefs.showRamInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudPing).visibility = if (prefs.showPingInHud) View.VISIBLE else View.GONE
+        v.findViewById<View>(R.id.tvHudSep3).visibility = if (prefs.showPingInHud) View.VISIBLE else View.GONE
     }
 
+    // ==================== MATCH TIMER PILL ====================
+
+    private fun setupTimerOverlay() {
+        val view = LayoutInflater.from(this).inflate(R.layout.overlay_timer, null)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(24)
+            y = dp(48)
+        }
+        // Tap pauses/resumes; long-press resets to 00:00
+        makeDraggable(view, params) {
+            timerPaused = !timerPaused
+            updateTimerView()
+        }
+        view.setOnLongClickListener {
+            timerSeconds = 0
+            timerPaused = false
+            updateTimerView()
+            true
+        }
+        safeAddView(view, params)
+        timerView = view
+        timerParams = params
+        syncTimerOverlay()
+    }
+
+    private fun syncTimerOverlay() {
+        val v = timerView ?: return
+        v.visibility = if (prefs.timerHudEnabled) View.VISIBLE else View.GONE
+        updateTimerView()
+    }
+
+    private fun updateTimerView() {
+        val tv = timerView?.findViewById<TextView>(R.id.tvTimerValue) ?: return
+        val m = timerSeconds / 60
+        val s = timerSeconds % 60
+        tv.text = String.format("%02d:%02d%s", m, s, if (timerPaused) " ❚❚" else "")
+    }
+
+    // ==================== SWIPE-TO-OPEN EDGE HANDLE ====================
+
     private fun setupEdgeHandle() {
-        val density = resources.displayMetrics.density
         val handle = View(this).apply {
-            background = getDrawable(R.drawable.bg_edge_handle)
-            alpha = 0.72f
+            background = getDrawable(R.drawable.bg_gt_handle)
+            alpha = 0.55f
         }
         val params = WindowManager.LayoutParams(
-            (10 * density).toInt(),
-            (72 * density).toInt(),
+            dp(6),
+            dp(86),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = (resources.displayMetrics.heightPixels * 0.32f).toInt()
+            x = dp(2)
+            y = (resources.displayMetrics.heightPixels * 0.28f).toInt()
         }
 
-        makeDraggable(handle, params, snapToEdge = true) {
-            toggleSidebar()
+        var initX = 0
+        var initY = 0
+        var startRawX = 0f
+        var startRawY = 0f
+        var openedBySwipe = false
+        var dragging = false
+
+        handle.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initX = params.x
+                    initY = params.y
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    openedBySwipe = false
+                    dragging = false
+                    handle.alpha = 0.95f
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+                    // Swipe inward immediately slides out Game Turbo just like HyperOS!
+                    val swipedInward = (!handleOnRight && dx > dp(26)) || (handleOnRight && dx < -dp(26))
+                    if (swipedInward && !openedBySwipe && abs(dy) < dp(60)) {
+                        openedBySwipe = true
+                        openSidebar()
+                        return@setOnTouchListener true
+                    }
+                    if (abs(dy) > dp(12)) {
+                        dragging = true
+                        params.y = (initY + dy.toInt()).coerceIn(dp(24), resources.displayMetrics.heightPixels - dp(120))
+                        safeUpdateLayout(handle, params)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handle.alpha = 0.55f
+                    if (!openedBySwipe && !dragging) {
+                        toggleSidebar()
+                    }
+                    true
+                }
+
+                else -> false
+            }
         }
 
         safeAddView(handle, params)
@@ -320,12 +426,10 @@ class OverlayService : Service() {
         edgeHandleParams = params
     }
 
+    // ==================== GAME TURBO PANEL + SUB-PANELS ====================
+
     private fun toggleSidebar() {
-        if (sidebarView != null) {
-            closeSidebar()
-        } else {
-            openSidebar()
-        }
+        if (sidebarView != null) closeSidebar() else openSidebar()
     }
 
     private fun openSidebar() {
@@ -339,166 +443,522 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            x = 22
+            x = dp(16)
             y = 0
         }
 
-        view.findViewById<View>(R.id.btnSidebarClose).setOnClickListener {
-            closeSidebar()
-        }
-        view.findViewById<View>(R.id.btnSbBoost).setOnClickListener {
-            performQuickBoost()
-        }
-        view.findViewById<View>(R.id.btnSbCrosshair).setOnClickListener {
-            prefs.crosshairEnabled = !prefs.crosshairEnabled
-            syncCrosshairOverlay()
-            refreshSidebarLabels()
-        }
-        view.findViewById<View>(R.id.btnSbCrosshairStyle).setOnClickListener {
-            val next = (prefs.crosshairStyle + 1) % CrosshairStyle.entries.size
-            prefs.crosshairStyle = next
-            prefs.crosshairEnabled = true
-            syncCrosshairOverlay()
-            refreshSidebarLabels()
-        }
-        view.findViewById<View>(R.id.btnSbColor).setOnClickListener {
-            val presets = ColorPreset.entries.filter { it != ColorPreset.CUSTOM }
-            if (!prefs.colorEnabled) {
-                prefs.colorEnabled = true
-                prefs.colorPreset = ColorPreset.VIVID.id
-                if (prefs.colorIntensity < 8) prefs.colorIntensity = ColorPreset.VIVID.defaultIntensity
-            } else {
-                val idx = presets.indexOfFirst { it.id == prefs.colorPreset }.coerceAtLeast(0)
-                val next = presets[(idx + 1) % presets.size]
-                if (next == ColorPreset.OFF) {
-                    prefs.colorEnabled = false
-                } else {
-                    prefs.colorPreset = next.id
-                    prefs.colorIntensity = next.defaultIntensity
-                }
-            }
-            syncColorOverlay()
-            refreshSidebarLabels()
-            view.findViewById<SeekBar>(R.id.seekSbColorAlpha).progress = prefs.colorIntensity
-        }
-        view.findViewById<View>(R.id.btnSbHud).setOnClickListener {
-            prefs.fpsHudEnabled = !prefs.fpsHudEnabled
-            syncHudOverlay()
-            refreshSidebarLabels()
-        }
-        view.findViewById<View>(R.id.btnSbDnd).setOnClickListener {
-            toggleDnd()
-            refreshSidebarLabels()
-        }
-        view.findViewById<View>(R.id.btnSbVoiceStudio).setOnClickListener {
-            closeSidebar()
-            val i = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra("open_tab", "voice")
-            }
-            startActivity(i)
-        }
-        view.findViewById<View>(R.id.btnSbStop).setOnClickListener {
-            stopSelf()
-        }
+        bindMainGridActions(view)
+        bindVoiceSubPanel(view)
+        bindColorSubPanel(view)
 
-        // Volume slider
-        val seekVol = view.findViewById<SeekBar>(R.id.seekSbVolume)
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        seekVol.max = maxVol
-        seekVol.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        seekVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
-                }
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        // Color intensity slider (capped at 32% so Android 12+ touch pass-through always works)
-        val seekColor = view.findViewById<SeekBar>(R.id.seekSbColorAlpha)
-        seekColor.progress = prefs.colorIntensity
-        seekColor.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    prefs.colorIntensity = progress
-                    if (progress > 0 && !prefs.colorEnabled) {
-                        prefs.colorEnabled = true
-                        if (prefs.colorPreset == ColorPreset.OFF.id) {
-                            prefs.colorPreset = ColorPreset.VIVID.id
-                        }
-                    }
-                    syncColorOverlay()
-                    refreshSidebarLabels()
-                }
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        // Soundboard quick clips
-        view.findViewById<View>(R.id.btnFxPing).setOnClickListener { SoundboardPlayer.play(SoundFx.PING) }
-        view.findViewById<View>(R.id.btnFxLaser).setOnClickListener { SoundboardPlayer.play(SoundFx.LASER) }
-        view.findViewById<View>(R.id.btnFxHorn).setOnClickListener { SoundboardPlayer.play(SoundFx.HORN) }
-        view.findViewById<View>(R.id.btnFxBoom).setOnClickListener { SoundboardPlayer.play(SoundFx.BOOM) }
-
+        // Smooth HyperOS slide-in animation
+        view.translationX = -dp(240).toFloat()
+        view.alpha = 0.0f
         safeAddView(view, params)
         sidebarView = view
         sidebarParams = params
-        refreshSidebarLabels()
+
+        view.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        refreshSidebarVisuals()
         updateTelemetryViews()
     }
 
     private fun closeSidebar() {
-        sidebarView?.let { safeRemoveView(it) }
+        val view = sidebarView ?: return
         sidebarView = null
         sidebarParams = null
+        view.animate()
+            .translationX(-dp(240).toFloat())
+            .alpha(0f)
+            .setDuration(150L)
+            .withEndAction { safeRemoveView(view) }
+            .start()
     }
 
-    private fun refreshSidebarLabels() {
-        val v = sidebarView ?: return
-        val style = CrosshairStyle.fromId(prefs.crosshairStyle)
-        val preset = ColorPreset.fromId(prefs.colorPreset)
+    private fun showSubPanel(root: View, panel: String) {
+        val main = root.findViewById<View>(R.id.panelMain)
+        val voice = root.findViewById<View>(R.id.panelVoice)
+        val color = root.findViewById<View>(R.id.panelColor)
+        main.visibility = if (panel == "main") View.VISIBLE else View.GONE
+        voice.visibility = if (panel == "voice") View.VISIBLE else View.GONE
+        color.visibility = if (panel == "color") View.VISIBLE else View.GONE
+        if (panel == "voice") renderOverlayVoiceGrid(root)
+        if (panel == "color") renderOverlayColorGrid(root)
+    }
 
-        v.findViewById<TextView>(R.id.btnSbCrosshair).apply {
-            text = if (prefs.crosshairEnabled) "Aim: ON" else "Aim: OFF"
-            background = getDrawable(if (prefs.crosshairEnabled) R.drawable.bg_tile_selected else R.drawable.bg_tile)
+    private fun bindMainGridActions(view: View) {
+        view.findViewById<View>(R.id.btnGtClose).setOnClickListener { closeSidebar() }
+        view.findViewById<View>(R.id.btnGtExitOverlay).setOnClickListener { stopSelf() }
+
+        view.findViewById<View>(R.id.btnGtGames).setOnClickListener {
+            closeSidebar()
+            openMainAppTab("games")
         }
-        v.findViewById<TextView>(R.id.btnSbCrosshairStyle).text = "Style: ${style.label}"
 
-        v.findViewById<TextView>(R.id.btnSbColor).apply {
-            text = if (prefs.colorEnabled && preset != ColorPreset.OFF) {
-                "Color: ${preset.label.substringBefore(" ")}"
-            } else {
-                "Color: OFF"
+        view.findViewById<View>(R.id.btnGtPerf).setOnClickListener {
+            prefs.performanceMode = (prefs.performanceMode + 1) % 3
+            val label = when (prefs.performanceMode) {
+                0 -> "Balanced"
+                1 -> "Performance"
+                else -> "Turbo Boost"
             }
-            background = getDrawable(
-                if (prefs.colorEnabled && preset != ColorPreset.OFF) R.drawable.bg_tile_selected else R.drawable.bg_tile
+            if (prefs.performanceMode == 2) performQuickBoost()
+            else showGtToast("মোড: $label")
+            refreshSidebarVisuals()
+        }
+
+        view.findViewById<View>(R.id.tileBoost).setOnClickListener { performQuickBoost() }
+
+        view.findViewById<View>(R.id.tileVoice).setOnClickListener {
+            showSubPanel(view, "voice")
+        }
+
+        view.findViewById<View>(R.id.tileTimer).setOnClickListener {
+            prefs.timerHudEnabled = !prefs.timerHudEnabled
+            if (prefs.timerHudEnabled && timerSeconds == 0) timerPaused = false
+            syncTimerOverlay()
+            refreshSidebarVisuals()
+            showGtToast(if (prefs.timerHudEnabled) "ম্যাচ টাইমার চালু (ট্যাপ=পজ, হোল্ড=রিসেট)" else "টাইমার বন্ধ")
+        }
+
+        view.findViewById<View>(R.id.tileDnd).setOnClickListener {
+            toggleDnd()
+            refreshSidebarVisuals()
+        }
+
+        view.findViewById<View>(R.id.tileColor).setOnClickListener {
+            showSubPanel(view, "color")
+        }
+
+        view.findViewById<View>(R.id.tileAim).setOnClickListener {
+            prefs.crosshairEnabled = !prefs.crosshairEnabled
+            syncCrosshairOverlay()
+            refreshSidebarVisuals()
+            showGtToast(if (prefs.crosshairEnabled) "Crosshair চালু" else "Crosshair বন্ধ")
+        }
+        view.findViewById<View>(R.id.tileAim).setOnLongClickListener {
+            prefs.crosshairStyle = (prefs.crosshairStyle + 1) % CrosshairStyle.entries.size
+            prefs.crosshairEnabled = true
+            syncCrosshairOverlay()
+            refreshSidebarVisuals()
+            showGtToast("Aim Style: ${CrosshairStyle.fromId(prefs.crosshairStyle).label}")
+            true
+        }
+
+        view.findViewById<View>(R.id.tileHud).setOnClickListener {
+            prefs.fpsHudEnabled = !prefs.fpsHudEnabled
+            syncHudOverlay()
+            refreshSidebarVisuals()
+        }
+
+        view.findViewById<View>(R.id.tileSettings).setOnClickListener {
+            closeSidebar()
+            openMainAppTab("setup")
+        }
+
+        view.findViewById<View>(R.id.tilePing).setOnClickListener {
+            monitor.measurePingAsync()
+            showGtToast("পিং চেক করা হচ্ছে...")
+            handler.postDelayed({ updateTelemetryViews() }, 800L)
+        }
+
+        view.findViewById<View>(R.id.tileWifi).setOnClickListener {
+            closeSidebar()
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startActivity(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val stripBright = view.findViewById<View>(R.id.stripBrightness)
+        val stripSound = view.findViewById<View>(R.id.stripSoundFx)
+
+        view.findViewById<View>(R.id.tileBrightness).setOnClickListener {
+            val show = stripBright.visibility != View.VISIBLE
+            stripBright.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) stripSound.visibility = View.GONE
+            refreshSidebarVisuals()
+        }
+
+        view.findViewById<View>(R.id.tileSound).setOnClickListener {
+            val show = stripSound.visibility != View.VISIBLE
+            stripSound.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) stripBright.visibility = View.GONE
+            refreshSidebarVisuals()
+        }
+
+        // Brightness slider (uses real system brightness if WRITE_SETTINGS granted)
+        val seekBright = view.findViewById<SeekBar>(R.id.seekGtBrightness)
+        val lblBright = view.findViewById<TextView>(R.id.tvStripBrightLabel)
+        val currentBright = try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (_: Exception) {
+            160
+        }
+        seekBright.progress = (currentBright - 20).coerceIn(0, 235)
+        seekBright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val level = progress + 20
+                if (Settings.System.canWrite(this@OverlayService)) {
+                    try {
+                        Settings.System.putInt(
+                            contentResolver,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                        )
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, level)
+                        lblBright.text = "Screen Brightness: ${(level * 100 / 255)}%"
+                    } catch (_: Exception) {
+                    }
+                } else {
+                    lblBright.text = "Setup ট্যাবে Write Settings Allow করুন"
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        // Media volume slider
+        val seekVol = view.findViewById<SeekBar>(R.id.seekGtVolume)
+        seekVol.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        seekVol.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        seekVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        // Soundboard FX strip
+        view.findViewById<View>(R.id.sbFxPing).setOnClickListener { SoundboardPlayer.play(SoundFx.PING) }
+        view.findViewById<View>(R.id.sbFxLaser).setOnClickListener { SoundboardPlayer.play(SoundFx.LASER) }
+        view.findViewById<View>(R.id.sbFxHorn).setOnClickListener { SoundboardPlayer.play(SoundFx.HORN) }
+        view.findViewById<View>(R.id.sbFxSiren).setOnClickListener { SoundboardPlayer.play(SoundFx.SIREN) }
+        view.findViewById<View>(R.id.sbFxBoom).setOnClickListener { SoundboardPlayer.play(SoundFx.BOOM) }
+    }
+
+    // ==================== IN-GAME VOICE CHANGER SUB-PANEL ====================
+
+    private fun bindVoiceSubPanel(view: View) {
+        view.findViewById<View>(R.id.btnVoiceBack).setOnClickListener { showSubPanel(view, "main") }
+        view.findViewById<View>(R.id.btnVoiceOpenFull).setOnClickListener {
+            closeSidebar()
+            openMainAppTab("voice")
+        }
+
+        val btnRec = view.findViewById<TextView>(R.id.btnOvVoiceRec)
+        val btnPlay = view.findViewById<TextView>(R.id.btnOvVoicePlay)
+        val btnLive = view.findViewById<TextView>(R.id.btnOvVoiceLive)
+        val status = view.findViewById<TextView>(R.id.tvOvVoiceStatus)
+        val meter = view.findViewById<ProgressBar>(R.id.ovVoiceLevel)
+
+        btnRec.setOnClickListener {
+            if (!hasMicPermission()) {
+                status.text = "আগে Setup ট্যাবে Microphone পারমিশন দিন"
+                return@setOnClickListener
+            }
+            if (voiceEngine.isRecording) {
+                voiceEngine.stopRecording()
+                btnRec.text = "● Rec"
+            } else {
+                btnLive.text = "🎧 Live"
+                btnPlay.text = "▶ Play"
+                btnRec.text = "■ Stop"
+                status.text = "কথা বলুন..."
+                voiceEngine.startRecording(
+                    onLevel = { lvl -> handler.post { meter.progress = lvl } },
+                    onFinished = { sec ->
+                        handler.post {
+                            btnRec.text = "● Rec"
+                            status.text = String.format("রেকর্ড %.1fs — যেকোনো ভয়েস চেপে Play দিন!", sec)
+                        }
+                    },
+                    onError = { err ->
+                        handler.post {
+                            btnRec.text = "● Rec"
+                            status.text = err
+                        }
+                    }
+                )
+            }
+        }
+
+        btnPlay.setOnClickListener {
+            if (voiceEngine.isPlaying) {
+                voiceEngine.stopPlayback()
+                btnPlay.text = "▶ Play"
+                return@setOnClickListener
+            }
+            if (!voiceEngine.hasRecording()) {
+                status.text = "আগে Rec চেপে কিছু বলুন"
+                return@setOnClickListener
+            }
+            btnPlay.text = "■ Stop"
+            status.text = "প্লে হচ্ছে: ${VoicePreset.fromId(prefs.voicePreset).label}"
+            voiceEngine.playTransformedLive(
+                presetProvider = { VoicePreset.fromId(prefs.voicePreset) },
+                pitchFineProvider = { prefs.voicePitchFine },
+                echoFineProvider = { prefs.voiceEchoFine },
+                noiseGateProvider = { prefs.noiseGateEnabled },
+                onLevel = { lvl -> handler.post { meter.progress = lvl } },
+                onDone = {
+                    handler.post {
+                        btnPlay.text = "▶ Play"
+                        status.text = "অন্য ভয়েস ট্রাই করুন!"
+                    }
+                }
             )
         }
 
-        v.findViewById<TextView>(R.id.btnSbHud).apply {
-            text = if (prefs.fpsHudEnabled) "HUD: ON" else "HUD: OFF"
-            background = getDrawable(if (prefs.fpsHudEnabled) R.drawable.bg_tile_selected else R.drawable.bg_tile)
+        btnLive.setOnClickListener {
+            if (!hasMicPermission()) {
+                status.text = "আগে Setup ট্যাবে Microphone পারমিশন দিন"
+                return@setOnClickListener
+            }
+            if (voiceEngine.isMonitoring) {
+                voiceEngine.stopLiveMonitor()
+                btnLive.text = "🎧 Live"
+                status.text = "লাইভ মনিটর বন্ধ"
+            } else {
+                btnRec.text = "● Rec"
+                btnPlay.text = "▶ Play"
+                btnLive.text = "■ Stop"
+                status.text = "হেডফোন লাগিয়ে কথা বলুন (লাইভ বদলাবে!)"
+                voiceEngine.startLiveMonitor(
+                    presetProvider = { VoicePreset.fromId(prefs.voicePreset) },
+                    pitchFineProvider = { prefs.voicePitchFine },
+                    echoFineProvider = { prefs.voiceEchoFine },
+                    noiseGateProvider = { prefs.noiseGateEnabled },
+                    onLevel = { lvl -> handler.post { meter.progress = lvl } },
+                    onError = { err ->
+                        handler.post {
+                            btnLive.text = "🎧 Live"
+                            status.text = err
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun renderOverlayVoiceGrid(root: View) {
+        val grid = root.findViewById<LinearLayout>(R.id.ovVoiceGrid)
+        grid.removeAllViews()
+        val presets = VoicePreset.entries
+        for (rowIdx in presets.indices step 3) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(5) }
+            }
+            for (col in 0..2) {
+                val i = rowIdx + col
+                if (i >= presets.size) {
+                    row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                    continue
+                }
+                val p = presets[i]
+                val selected = prefs.voicePreset == p.id
+                val chip = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(7), dp(4), dp(7))
+                    background = getDrawable(if (selected) R.drawable.bg_gt_chip_active else R.drawable.bg_gt_chip)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                        marginEnd = if (col < 2) dp(5) else 0
+                    }
+                    addView(TextView(context).apply {
+                        text = p.badge
+                        textSize = 9.5f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(if (selected) Color.parseColor("#FFD52E") else Color.parseColor("#1A84FF"))
+                    })
+                    addView(TextView(context).apply {
+                        text = p.label
+                        textSize = 10f
+                        maxLines = 1
+                        setTextColor(Color.WHITE)
+                    })
+                    setOnClickListener {
+                        prefs.voicePreset = p.id
+                        root.findViewById<TextView>(R.id.tvOvVoiceStatus).text =
+                            "সিলেক্টেড: ${p.label} (${p.subtitle})"
+                        renderOverlayVoiceGrid(root)
+                    }
+                }
+                row.addView(chip)
+            }
+            grid.addView(row)
+        }
+    }
+
+    // ==================== IN-GAME COLOR ENHANCE SUB-PANEL ====================
+
+    private fun bindColorSubPanel(view: View) {
+        view.findViewById<View>(R.id.btnColorBack).setOnClickListener { showSubPanel(view, "main") }
+
+        val btnToggle = view.findViewById<TextView>(R.id.btnColorToggle)
+        val seekTint = view.findViewById<SeekBar>(R.id.seekOvColorTint)
+        val tvTint = view.findViewById<TextView>(R.id.tvOvColorTint)
+        val seekLift = view.findViewById<SeekBar>(R.id.seekOvShadowLift)
+        val tvLift = view.findViewById<TextView>(R.id.tvOvShadowLift)
+        val btnVignette = view.findViewById<TextView>(R.id.btnOvVignette)
+
+        btnToggle.setOnClickListener {
+            prefs.colorEnabled = !prefs.colorEnabled
+            if (prefs.colorEnabled && prefs.colorPreset == ColorPreset.OFF.id) {
+                prefs.applyColorPresetDefaults(ColorPreset.CODM_PRO)
+            }
+            syncColorOverlay()
+            renderOverlayColorGrid(view)
+            refreshSidebarVisuals()
         }
 
-        val nm = getSystemService(NotificationManager::class.java)
-        val dndActive = nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
-            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
-        v.findViewById<TextView>(R.id.btnSbDnd).apply {
-            text = if (dndActive) "DND: ON" else "DND: OFF"
-            background = getDrawable(if (dndActive) R.drawable.bg_tile_selected else R.drawable.bg_tile)
+        seekTint.progress = prefs.colorIntensity
+        tvTint.text = "Color Intensity: ${prefs.colorIntensity}%"
+        seekTint.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                prefs.colorIntensity = progress
+                if (progress > 0 && !prefs.colorEnabled) prefs.colorEnabled = true
+                tvTint.text = "Color Intensity: $progress%"
+                syncColorOverlay()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        seekLift.progress = prefs.shadowLift
+        tvLift.text = "Shadow Lift (অন্ধকার স্পষ্ট): ${prefs.shadowLift}%"
+        seekLift.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                prefs.shadowLift = progress
+                if (progress > 0 && !prefs.colorEnabled) prefs.colorEnabled = true
+                tvLift.text = "Shadow Lift (অন্ধকার স্পষ্ট): $progress%"
+                syncColorOverlay()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        btnVignette.setOnClickListener {
+            prefs.vignetteEnabled = !prefs.vignetteEnabled
+            btnVignette.text = if (prefs.vignetteEnabled) "Vignette: ON" else "Vignette: OFF"
+            syncColorOverlay()
         }
+
+        view.findViewById<View>(R.id.btnOvDisplaySettings).setOnClickListener {
+            closeSidebar()
+            try {
+                startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun renderOverlayColorGrid(root: View) {
+        val grid = root.findViewById<LinearLayout>(R.id.ovColorGrid)
+        grid.removeAllViews()
+        val presets = ColorPreset.entries.filter { it != ColorPreset.CUSTOM }
+        for (rowIdx in presets.indices step 3) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(5) }
+            }
+            for (col in 0..2) {
+                val i = rowIdx + col
+                if (i >= presets.size) {
+                    row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+                    continue
+                }
+                val p = presets[i]
+                val selected = (prefs.colorEnabled && prefs.colorPreset == p.id) ||
+                    (!prefs.colorEnabled && p == ColorPreset.OFF)
+                val chip = TextView(this).apply {
+                    text = p.shortLabel
+                    gravity = Gravity.CENTER
+                    textSize = 10.5f
+                    setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                    setTextColor(if (selected) Color.parseColor("#FFD52E") else Color.WHITE)
+                    background = getDrawable(if (selected) R.drawable.bg_gt_chip_active else R.drawable.bg_gt_chip)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        marginEnd = if (col < 2) dp(5) else 0
+                    }
+                    setOnClickListener {
+                        prefs.applyColorPresetDefaults(p)
+                        root.findViewById<SeekBar>(R.id.seekOvColorTint).progress = prefs.colorIntensity
+                        root.findViewById<TextView>(R.id.tvOvColorTint).text = "Color Intensity: ${prefs.colorIntensity}%"
+                        root.findViewById<SeekBar>(R.id.seekOvShadowLift).progress = prefs.shadowLift
+                        root.findViewById<TextView>(R.id.tvOvShadowLift).text = "Shadow Lift (অন্ধকার স্পষ্ট): ${prefs.shadowLift}%"
+                        root.findViewById<TextView>(R.id.btnOvVignette).text =
+                            if (prefs.vignetteEnabled) "Vignette: ON" else "Vignette: OFF"
+                        syncColorOverlay()
+                        renderOverlayColorGrid(root)
+                        refreshSidebarVisuals()
+                    }
+                }
+                row.addView(chip)
+            }
+            grid.addView(row)
+        }
+        root.findViewById<TextView>(R.id.btnColorToggle).apply {
+            text = if (prefs.colorEnabled) "ON" else "OFF"
+            setTextColor(if (prefs.colorEnabled) Color.parseColor("#FFD52E") else Color.WHITE)
+        }
+        root.findViewById<TextView>(R.id.btnOvVignette).text =
+            if (prefs.vignetteEnabled) "Vignette: ON" else "Vignette: OFF"
+    }
+
+    // ==================== VISUAL STATE & TELEMETRY ====================
+
+    private fun refreshSidebarVisuals() {
+        val v = sidebarView ?: return
+        val perfLabel = when (prefs.performanceMode) {
+            0 -> "Balanced"
+            1 -> "Performance"
+            else -> "Turbo Boost"
+        }
+        v.findViewById<TextView>(R.id.tvGtPerfLabel).text = perfLabel
+
+        val nm = getSystemService(NotificationManager::class.java)
+        val dndActive = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        val colorOn = prefs.colorEnabled && ColorPreset.fromId(prefs.colorPreset) != ColorPreset.OFF
+
+        setCircleActive(v, R.id.circleDnd, dndActive)
+        setCircleActive(v, R.id.circleTimer, prefs.timerHudEnabled)
+        setCircleActive(v, R.id.circleColor, colorOn)
+        setCircleActive(v, R.id.circleAim, prefs.crosshairEnabled)
+        setCircleActive(v, R.id.circleHud, prefs.fpsHudEnabled)
+        setCircleActive(v, R.id.circleVoice, voiceEngine.isMonitoring || voiceEngine.isPlaying || voiceEngine.isRecording)
+    }
+
+    private fun setCircleActive(root: View, id: Int, active: Boolean) {
+        root.findViewById<View>(id)?.background =
+            getDrawable(if (active) R.drawable.bg_gt_circle_active else R.drawable.bg_gt_circle)
     }
 
     private fun toggleDnd() {
         val nm = getSystemService(NotificationManager::class.java)
         if (!nm.isNotificationPolicyAccessGranted) {
-            showSidebarStatus("আগে Setup ট্যাবে DND পারমিশন দিন")
+            showGtToast("আগে Settings > DND পারমিশন দিন")
             return
         }
         val active = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
@@ -506,32 +966,28 @@ class OverlayService : Service() {
             if (active) NotificationManager.INTERRUPTION_FILTER_ALL
             else NotificationManager.INTERRUPTION_FILTER_PRIORITY
         )
-        showSidebarStatus(if (active) "DND বন্ধ করা হয়েছে" else "DND চালু — কল/নোটিফিকেশন মিউট")
+        showGtToast(if (active) "DND বন্ধ" else "DND চালু — কল/নোটিফিকেশন মিউট")
     }
 
     private fun performQuickBoost() {
-        showSidebarStatus("RAM অপ্টিমাইজ হচ্ছে...")
+        showGtToast("RAM অপ্টিমাইজ হচ্ছে...")
         Thread {
             val res = monitor.boostMemory()
             handler.post {
-                val msg = if (res.freedMb > 0) {
-                    "বুস্ট সফল! +${res.freedMb} MB ফ্রি হয়েছে"
-                } else {
-                    "সিস্টেম ইতিমধ্যেই ক্লিন (${res.killedPackages} অ্যাপ স্ক্যান)"
-                }
-                showSidebarStatus(msg)
+                showGtToast(
+                    if (res.freedMb > 0) "বুস্ট সফল! +${res.freedMb} MB ফ্রি হয়েছে"
+                    else "RAM ইতিমধ্যেই ক্লিন (${res.killedPackages} অ্যাপ স্ক্যান)"
+                )
                 updateTelemetryViews()
             }
         }.start()
     }
 
-    private fun showSidebarStatus(msg: String) {
-        val tv = sidebarView?.findViewById<TextView>(R.id.tvSbStatus) ?: return
+    private fun showGtToast(msg: String) {
+        val tv = sidebarView?.findViewById<TextView>(R.id.tvGtToast) ?: return
         tv.text = msg
         tv.visibility = View.VISIBLE
-        handler.postDelayed({
-            tv.visibility = View.GONE
-        }, 3000L)
+        handler.postDelayed({ tv.visibility = View.GONE }, 2800L)
     }
 
     private fun updateTelemetryViews() {
@@ -541,7 +997,7 @@ class OverlayService : Service() {
             snap.pingMs in 1..60 -> getColor(R.color.neon_green)
             snap.pingMs in 61..120 -> getColor(R.color.neon_amber)
             snap.pingMs > 120 -> getColor(R.color.neon_red)
-            else -> getColor(R.color.text_primary)
+            else -> Color.WHITE
         }
         val tempColor = when {
             snap.batteryTempC < 38f -> getColor(R.color.neon_green)
@@ -563,24 +1019,32 @@ class OverlayService : Service() {
         }
 
         sidebarView?.let { s ->
-            s.findViewById<TextView>(R.id.tvSbFps).text = "${snap.fps}/${snap.displayHz}"
-            s.findViewById<TextView>(R.id.tvSbTemp).apply {
-                text = String.format("%.1f°C", snap.batteryTempC)
-                setTextColor(tempColor)
-            }
-            s.findViewById<TextView>(R.id.tvSbRam).text =
-                String.format("%.1fG", snap.ramFreeMb / 1024f)
-            s.findViewById<TextView>(R.id.tvSbPing).apply {
+            s.findViewById<TextView>(R.id.tvGtTelemetryTop).text =
+                String.format("%d FPS • %.0f°C ▸", snap.fps, snap.batteryTempC)
+            s.findViewById<TextView>(R.id.tvTilePingVal).apply {
                 text = if (snap.pingMs > 0) "${snap.pingMs}" else "--"
                 setTextColor(pingColor)
             }
+            s.findViewById<TextView>(R.id.tvGtFooterStats).text =
+                String.format("Free RAM: %.1f GB • Batt %d%%", snap.ramFreeMb / 1024f, snap.batteryPercent)
         }
     }
+
+    private fun openMainAppTab(tab: String) {
+        val i = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("open_tab", tab)
+        }
+        startActivity(i)
+    }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
 
     private fun makeDraggable(
         view: View,
         params: WindowManager.LayoutParams,
-        snapToEdge: Boolean = false,
         onTap: () -> Unit
     ) {
         var initX = 0
@@ -604,20 +1068,14 @@ class OverlayService : Service() {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    params.x = (initX + dx).coerceAtLeast(0)
+                    params.x = initX + if ((params.gravity and Gravity.END) == Gravity.END) -dx else dx
                     params.y = (initY + dy).coerceAtLeast(0)
                     safeUpdateLayout(view, params)
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        onTap()
-                    } else if (snapToEdge) {
-                        val screenW = resources.displayMetrics.widthPixels
-                        params.x = if (params.x + view.width / 2 < screenW / 2) 0 else screenW - view.width
-                        safeUpdateLayout(view, params)
-                    }
+                    if (!moved) onTap()
                     true
                 }
 
@@ -627,37 +1085,28 @@ class OverlayService : Service() {
     }
 
     private fun safeAddView(view: View, params: WindowManager.LayoutParams) {
-        try {
-            windowManager.addView(view, params)
-        } catch (_: Exception) {
-        }
+        try { windowManager.addView(view, params) } catch (_: Exception) {}
     }
 
     private fun safeUpdateLayout(view: View, params: WindowManager.LayoutParams) {
-        try {
-            if (view.isAttachedToWindow) {
-                windowManager.updateViewLayout(view, params)
-            }
-        } catch (_: Exception) {
-        }
+        try { if (view.isAttachedToWindow) windowManager.updateViewLayout(view, params) } catch (_: Exception) {}
     }
 
     private fun safeRemoveView(view: View) {
-        try {
-            if (view.isAttachedToWindow) {
-                windowManager.removeView(view)
-            }
-        } catch (_: Exception) {
-        }
+        try { if (view.isAttachedToWindow) windowManager.removeView(view) } catch (_: Exception) {}
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         isRunning = false
         handler.removeCallbacksAndMessages(null)
+        voiceEngine.release()
         monitor.stopFpsTracking()
-        closeSidebar()
+        sidebarView?.let { safeRemoveView(it) }
         edgeHandleView?.let { safeRemoveView(it) }
         hudView?.let { safeRemoveView(it) }
+        timerView?.let { safeRemoveView(it) }
         crosshairOverlayView?.let { safeRemoveView(it) }
         colorOverlayView?.let { safeRemoveView(it) }
         super.onDestroy()

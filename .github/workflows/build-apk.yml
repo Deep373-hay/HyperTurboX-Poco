@@ -25,20 +25,20 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk HyperTurboX-v1.0.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk HyperTurboX-v1.1.0.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-debug-apk
-          path: HyperTurboX-v1.0.0.apk
-      - name: Publish APK to GitHub Release v1.0.0
+          name: HyperTurboX-v1.1.0-apk
+          path: HyperTurboX-v1.1.0.apk
+      - name: Publish APK to GitHub Release v1.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 HyperTurboX-v1.0.0.apk --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 HyperTurboX-v1.1.0.apk --clobber
           else
-            gh release create v1.0.0 HyperTurboX-v1.0.0.apk \
-              --title "HyperTurbo X v1.0.0 — Poco X7 Pro Game Turbo" \
-              --notes "Poco X7 Pro (HyperOS) ও Android 8+ ফোনের জন্য কাস্টম গেম টার্বো APK।"
+            gh release create v1.1.0 HyperTurboX-v1.1.0.apk \
+              --title "HyperTurbo X v1.1.0 — HyperOS Game Turbo Style + Pro Color & Voice v2" \
+              --notes "Poco X7 Pro (HyperOS) Game Turbo UI রিমডেল (বাম পাশের অ্যাপ ডক বাদ দিয়ে স্লিম স্লাইড-হ্যান্ডেল ও ৩x৪ সার্কুলার আইকন গ্রিড)। Includes Voice Changer DSP v2 (14 Presets, 24kHz, Noise Gate, live switch, in-game drawer) and Color Enhance Pro (10 presets, Shadow Lift, Vignette, in-game drawer, Brightness slider & ADB saturation commands)."
           fi

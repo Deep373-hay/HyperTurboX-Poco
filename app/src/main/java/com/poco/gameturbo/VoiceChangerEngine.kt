@@ -3,11 +3,13 @@ package com.poco.gameturbo
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -21,43 +23,218 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
- * Pure Kotlin real-time DSP Voice Changer Studio.
- * Supports:
- * 1) Record -> Transform with any preset -> Instant Playback / Save WAV
- * 2) Live Mic Monitor (for Headphones) with real-time pitch & FX switching
- *
- * Uses overlap-add granular resampling for smooth pitch shifting without native libs.
+ * Voice Changer DSP Engine v2 (24kHz clean studio quality, pure Kotlin):
+ * - Dual-Tap Circular Granular Pitch Shifter (180-deg phase offset Hann crossfade!)
+ *   eliminates clicks & buzzing in BOTH recorded playback AND live headphone monitor.
+ * - Per-preset Bass / Treble presence EQ so Girl/Woman sound bright & smooth and Man/Monster sound deep & warm.
+ * - Noise Gate + Soft tanh limiter + Multi-FX (Ring Mod, Comb Resonator, Chorus, Tremolo, Bandpass Radio, Megaphone, Dual-Tap Echo).
+ * - Share transformed WAV directly to WhatsApp/Telegram/Discord.
  */
 class VoiceChangerEngine(private val context: Context) {
 
     companion object {
-        const val SAMPLE_RATE = 22050
-        private const val GRAIN_SIZE = 1024
-        private const val MAX_RECORD_SECONDS = 15
+        const val SAMPLE_RATE = 24000
+        private const val MAX_RECORD_SECONDS = 20
+        private const val PITCH_BUF_SIZE = 2048 // circular delay buffer (~85ms)
     }
 
     private var recordThread: Thread? = null
     private var monitorThread: Thread? = null
     private var playThread: Thread? = null
 
-    @Volatile
-    var isRecording = false
-        private set
-
-    @Volatile
-    var isMonitoring = false
-        private set
-
-    @Volatile
-    var isPlaying = false
-        private set
-
-    @Volatile
-    private var recordedPcm: ShortArray = ShortArray(0)
+    @Volatile var isRecording = false; private set
+    @Volatile var isMonitoring = false; private set
+    @Volatile var isPlaying = false; private set
+    @Volatile private var recordedPcm: ShortArray = ShortArray(0)
+    @Volatile var lastSavedUri: Uri? = null; private set
 
     fun hasRecording(): Boolean = recordedPcm.isNotEmpty()
+
+    /**
+     * Stateful DSP pipeline used identically for BOTH live streaming and offline WAV rendering.
+     */
+    private class VoiceDspPipeline {
+        private val pitchRing = FloatArray(PITCH_BUF_SIZE)
+        private var writeIdx = 0
+        private var grainPhase = 0.0
+
+        private val echoLen = (SAMPLE_RATE * 0.24f).toInt()
+        private val echoBuf = FloatArray(echoLen)
+        private var echoIdx = 0
+
+        private val combLen = (SAMPLE_RATE * 0.011f).toInt() // robotic metallic delay
+        private val combBuf = FloatArray(combLen)
+        private var combIdx = 0
+
+        private val chorusLen = (SAMPLE_RATE * 0.028f).toInt()
+        private val chorusBuf = FloatArray(chorusLen)
+        private var chorusIdx = 0
+
+        private var ringPhase = 0.0
+        private var wobblePhase = 0.0
+        private var tremPhase = 0.0
+        private var chorusLfoPhase = 0.0
+
+        private var lpBass = 0f
+        private var lpBand = 0f
+        private var hpBand = 0f
+        private var hpTreble = 0f
+        private var gateEnv = 0f
+
+        fun processSample(
+            inputSample: Float,
+            preset: VoicePreset,
+            pitchFinePercent: Int,
+            echoFinePercent: Int,
+            noiseGate: Boolean
+        ): Float {
+            // Optional smooth noise gate to suppress background fan/room hiss
+            var s = inputSample
+            if (noiseGate) {
+                val lvl = abs(s)
+                gateEnv = if (lvl > gateEnv) gateEnv * 0.85f + lvl * 0.15f else gateEnv * 0.996f + lvl * 0.004f
+                if (gateEnv < 0.012f) {
+                    s *= (gateEnv / 0.012f).coerceIn(0f, 1f)
+                }
+            }
+
+            // Write dry signal into circular delay buffer
+            pitchRing[writeIdx] = s
+
+            // Pitch modulation (Alien/Cartoon wobble)
+            var pitch = (preset.pitchFactor * (1f + pitchFinePercent / 100f)).coerceIn(0.45f, 2.25f)
+            if (preset.wobbleHz > 0f) {
+                pitch = (pitch * (1.0 + 0.13 * sin(wobblePhase))).toFloat().coerceIn(0.45f, 2.3f)
+                wobblePhase += 2.0 * PI * preset.wobbleHz / SAMPLE_RATE
+            }
+
+            // Dual-tap circular granular pitch shifter (classic click-free vocal shifter!)
+            val slope = 1.0 - pitch // relative read drift speed
+            val windowSamples = PITCH_BUF_SIZE * 0.55
+
+            if (abs(pitch - 1.0f) > 0.02f) {
+                grainPhase += (slope / windowSamples)
+                grainPhase -= kotlin.math.floor(grainPhase) // wrap 0..1
+
+                val p0 = grainPhase
+                val p1 = (grainPhase + 0.5) % 1.0
+
+                val delay0 = 16.0 + p0 * windowSamples
+                val delay1 = 16.0 + p1 * windowSamples
+
+                val s0 = readCircular(delay0)
+                val s1 = readCircular(delay1)
+
+                // Raised-cosine complementary weights (sum == 1.0 always, smooth!)
+                val w0 = (0.5 - 0.5 * cos(2.0 * PI * p0)).toFloat()
+                val w1 = 1.0f - w0
+                s = s0 * w0 + s1 * w1
+            }
+
+            writeIdx = (writeIdx + 1) % PITCH_BUF_SIZE
+
+            // Tone shaping EQ (separates Girl/Anime sparkle from Man/Monster warmth!)
+            lpBass += 0.045f * (s - lpBass) // ~170 Hz low-pass for chest bass
+            if (preset.bassGain != 0f) {
+                s += lpBass * preset.bassGain
+            }
+            hpTreble += 0.24f * (s - hpTreble)
+            val highs = s - hpTreble
+            if (preset.trebleGain != 0f) {
+                s += highs * preset.trebleGain
+            }
+
+            // Walkie-Talkie Bandpass (CODM tactical comms) or Megaphone nasal boost
+            if (preset.radioFilter) {
+                lpBand += 0.42f * (s - lpBand)
+                val bp = lpBand - hpBand
+                hpBand += 0.09f * (lpBand - hpBand)
+                s = bp * 1.95f
+            } else if (preset.megaphoneFilter) {
+                lpBand += 0.52f * (s - lpBand)
+                val nasal = lpBand - hpBand
+                hpBand += 0.14f * (lpBand - hpBand)
+                s = (nasal * 2.4f) + s * 0.25f
+            }
+
+            // Robotic comb resonator
+            if (preset.combMix > 0f) {
+                val c = combBuf[combIdx]
+                combBuf[combIdx] = s + c * 0.58f
+                combIdx = (combIdx + 1) % combLen
+                s = s * (1f - preset.combMix * 0.5f) + c * preset.combMix
+            }
+
+            // Ring Modulation (Robot / Monster / Alien / Synth)
+            if (preset.ringModHz > 0f) {
+                val mod = sin(ringPhase).toFloat()
+                val blend = if (preset.id == VoicePreset.ROBOT.id) 0.72f else 0.42f
+                s = s * (1f - blend) + (s * mod) * blend
+                ringPhase += 2.0 * PI * preset.ringModHz / SAMPLE_RATE
+            }
+
+            // Subtle Chorus / Detune thickness (Anime / Synth / Alien)
+            if (preset.chorusMix > 0f) {
+                chorusBuf[chorusIdx] = s
+                val lfo = (0.5 + 0.5 * sin(chorusLfoPhase)) * (chorusLen - 4) + 2.0
+                val readPos = (chorusIdx - lfo + chorusLen) % chorusLen
+                val i0 = readPos.toInt().coerceIn(0, chorusLen - 1)
+                val i1 = (i0 + 1) % chorusLen
+                val frac = (readPos - i0).toFloat()
+                val ch = chorusBuf[i0] * (1f - frac) + chorusBuf[i1] * frac
+                s = s * (1f - preset.chorusMix * 0.4f) + ch * preset.chorusMix
+                chorusIdx = (chorusIdx + 1) % chorusLen
+                chorusLfoPhase += 2.0 * PI * 1.8 / SAMPLE_RATE
+            }
+
+            // Ghost Tremolo
+            if (preset.tremoloHz > 0f) {
+                val trem = (0.68 + 0.32 * sin(tremPhase)).toFloat()
+                s *= trem
+                tremPhase += 2.0 * PI * preset.tremoloHz / SAMPLE_RATE
+            }
+
+            // Mild Bitcrush (robotic digital texture)
+            if (preset.bitcrushSteps > 0) {
+                val steps = preset.bitcrushSteps.toFloat()
+                s = kotlin.math.round(s * steps) / steps
+            }
+
+            // Warm overdrive saturation
+            if (preset.overdrive > 0f) {
+                val gain = 1.0 + preset.overdrive * 2.8
+                s = tanh((s * gain).toDouble()).toFloat()
+            }
+
+            // Feedback Echo / Reverb
+            val echoMix = (preset.echoMix + echoFinePercent / 100f).coerceIn(0f, 0.72f)
+            if (echoMix > 0.01f) {
+                val d = echoBuf[echoIdx]
+                val outMixed = s + d * echoMix
+                echoBuf[echoIdx] = (s + d * preset.echoFeedback).coerceIn(-0.98f, 0.98f)
+                echoIdx = (echoIdx + 1) % echoLen
+                s = outMixed
+            } else {
+                echoBuf[echoIdx] = 0f
+                echoIdx = (echoIdx + 1) % echoLen
+            }
+
+            // Smooth final limiter (no ugly digital clipping!)
+            return tanh((s * 1.15).toDouble()).toFloat()
+        }
+
+        private fun readCircular(delaySamples: Double): Float {
+            var pos = writeIdx - delaySamples
+            while (pos < 0) pos += PITCH_BUF_SIZE
+            val i0 = pos.toInt() % PITCH_BUF_SIZE
+            val i1 = (i0 + 1) % PITCH_BUF_SIZE
+            val frac = (pos - pos.toInt()).toFloat()
+            return pitchRing[i0] * (1f - frac) + pitchRing[i1] * frac
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun startRecording(
@@ -85,8 +262,8 @@ class VoiceChangerEngine(private val context: Context) {
                     minBuf * 2
                 )
                 if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    onError("মাইক্রোফোন চালু করা যায়নি")
                     isRecording = false
+                    onError("মাইক্রোফোন চালু করা যায়নি")
                     return@Thread
                 }
 
@@ -109,8 +286,7 @@ class VoiceChangerEngine(private val context: Context) {
                         out.write(bb.array())
                         totalSamples += read
                         val rms = sqrt(sumSq / read)
-                        val level = ((rms / 12000.0) * 100.0).toInt().coerceIn(0, 100)
-                        onLevel(level)
+                        onLevel(((rms / 10000.0) * 100.0).toInt().coerceIn(0, 100))
                     }
                 }
 
@@ -141,10 +317,14 @@ class VoiceChangerEngine(private val context: Context) {
         isRecording = false
     }
 
-    fun playTransformed(
-        preset: VoicePreset,
-        pitchFinePercent: Int,
-        echoFinePercent: Int,
+    /**
+     * Plays back recorded audio with REAL-TIME preset switching as the user taps different voices!
+     */
+    fun playTransformedLive(
+        presetProvider: () -> VoicePreset,
+        pitchFineProvider: () -> Int,
+        echoFineProvider: () -> Int,
+        noiseGateProvider: () -> Boolean,
         onLevel: (Int) -> Unit,
         onDone: () -> Unit
     ) {
@@ -159,7 +339,6 @@ class VoiceChangerEngine(private val context: Context) {
         playThread = Thread {
             var track: AudioTrack? = null
             try {
-                val processed = processBuffer(raw, preset, pitchFinePercent, echoFinePercent)
                 val minBuf = AudioTrack.getMinBufferSize(
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_MONO,
@@ -184,19 +363,30 @@ class VoiceChangerEngine(private val context: Context) {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
-                track.play()
-                val chunkSize = 1024
+                val dsp = VoiceDspPipeline()
+                val chunk = 512
+                val outBuf = ShortArray(chunk)
                 var offset = 0
-                while (isPlaying && offset < processed.size) {
-                    val len = (processed.size - offset).coerceAtMost(chunkSize)
-                    track.write(processed, offset, len)
+                track.play()
+
+                while (isPlaying && offset < raw.size) {
+                    val preset = presetProvider()
+                    val pitchFine = pitchFineProvider()
+                    val echoFine = echoFineProvider()
+                    val gate = noiseGateProvider()
+
+                    val len = (raw.size - offset).coerceAtMost(chunk)
                     var sumSq = 0.0
-                    for (i in offset until offset + len) {
-                        val s = processed[i]
-                        sumSq += (s * s).toDouble()
+                    for (i in 0 until len) {
+                        val dry = raw[offset + i] / 32768f
+                        val wet = dsp.processSample(dry, preset, pitchFine, echoFine, gate)
+                        val sample = (wet * 31500f).toInt().coerceIn(-32768, 32767).toShort()
+                        outBuf[i] = sample
+                        sumSq += (sample * sample).toDouble()
                     }
+                    track.write(outBuf, 0, len)
                     val rms = sqrt(sumSq / len)
-                    onLevel(((rms / 12000.0) * 100.0).toInt().coerceIn(0, 100))
+                    onLevel(((rms / 10000.0) * 100.0).toInt().coerceIn(0, 100))
                     offset += len
                 }
             } catch (_: Exception) {
@@ -225,6 +415,7 @@ class VoiceChangerEngine(private val context: Context) {
         presetProvider: () -> VoicePreset,
         pitchFineProvider: () -> Int,
         echoFineProvider: () -> Int,
+        noiseGateProvider: () -> Boolean,
         onLevel: (Int) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -277,15 +468,9 @@ class VoiceChangerEngine(private val context: Context) {
                     return@Thread
                 }
 
-                val inBuf = ShortArray(GRAIN_SIZE)
-                val delayLen = (SAMPLE_RATE * 0.22f).toInt()
-                val delayBuf = FloatArray(delayLen)
-                var delayIdx = 0
-                var phase = 0.0
-                var wobblePhase = 0.0
-                var prevLp = 0f
-                var prevHp = 0f
-
+                val dsp = VoiceDspPipeline()
+                val inBuf = ShortArray(512)
+                val outBuf = ShortArray(512)
                 recorder.startRecording()
                 track.play()
 
@@ -293,62 +478,20 @@ class VoiceChangerEngine(private val context: Context) {
                     val read = recorder.read(inBuf, 0, inBuf.size)
                     if (read > 0) {
                         val preset = presetProvider()
-                        val pitchScale = (preset.pitchFactor * (1f + pitchFineProvider() / 100f))
-                            .coerceIn(0.45f, 2.2f)
-                        val echoMix = (preset.echoMix + echoFineProvider() / 100f).coerceIn(0f, 0.72f)
-                        val outBuf = ShortArray(read)
+                        val pitchFine = pitchFineProvider()
+                        val echoFine = echoFineProvider()
+                        val gate = noiseGateProvider()
                         var sumSq = 0.0
-
-                        // Simple streaming windowed pitch shift inside current grain
                         for (i in 0 until read) {
-                            val wobble = if (preset.wobbleHz > 0f) {
-                                1.0 + 0.14 * sin(wobblePhase)
-                            } else {
-                                1.0
-                            }
-                            wobblePhase += 2.0 * PI * preset.wobbleHz / SAMPLE_RATE
-
-                            val srcPos = ((i * pitchScale * wobble) % read).toFloat()
-                            val idx0 = srcPos.toInt().coerceIn(0, read - 1)
-                            val idx1 = (idx0 + 1).coerceIn(0, read - 1)
-                            val frac = srcPos - idx0
-                            val rawSample = (inBuf[idx0] * (1f - frac) + inBuf[idx1] * frac) / 32768f
-
-                            // Hann edge taper prevents clicks across chunks
-                            val win = 0.5f * (1f - cos(2.0 * PI * i / (read - 1).coerceAtLeast(1)).toFloat())
-                            var s = rawSample * (0.35f + 0.65f * win)
-
-                            if (preset.ringModHz > 0f) {
-                                s *= sin(phase).toFloat()
-                                phase += 2.0 * PI * preset.ringModHz / SAMPLE_RATE
-                            }
-
-                            if (preset.radioFilter) {
-                                // Bandpass feel for squad walkie-talkie
-                                prevLp += 0.35f * (s - prevLp)
-                                val hp = prevLp - prevHp
-                                prevHp += 0.08f * (prevLp - prevHp)
-                                s = hp * 1.45f
-                            }
-
-                            if (preset.overdrive > 0f) {
-                                val gain = 1f + preset.overdrive * 2.5f
-                                s = (s * gain).coerceIn(-0.92f, 0.92f)
-                            }
-
-                            val delayed = delayBuf[delayIdx]
-                            val mixed = (s + delayed * echoMix).coerceIn(-0.98f, 0.98f)
-                            delayBuf[delayIdx] = mixed * 0.72f
-                            delayIdx = (delayIdx + 1) % delayLen
-
-                            val finalS = (mixed * 32000f).toInt().coerceIn(-32768, 32767).toShort()
-                            outBuf[i] = finalS
-                            sumSq += (finalS * finalS).toDouble()
+                            val dry = inBuf[i] / 32768f
+                            val wet = dsp.processSample(dry, preset, pitchFine, echoFine, gate)
+                            val sample = (wet * 31500f).toInt().coerceIn(-32768, 32767).toShort()
+                            outBuf[i] = sample
+                            sumSq += (sample * sample).toDouble()
                         }
-
                         track.write(outBuf, 0, read)
                         val rms = sqrt(sumSq / read)
-                        onLevel(((rms / 12000.0) * 100.0).toInt().coerceIn(0, 100))
+                        onLevel(((rms / 10000.0) * 100.0).toInt().coerceIn(0, 100))
                     }
                 }
             } catch (e: Exception) {
@@ -384,93 +527,19 @@ class VoiceChangerEngine(private val context: Context) {
         isMonitoring = false
     }
 
-    private fun processBuffer(
-        input: ShortArray,
-        preset: VoicePreset,
-        pitchFinePercent: Int,
-        echoFinePercent: Int
-    ): ShortArray {
-        val pitchScale = (preset.pitchFactor * (1f + pitchFinePercent / 100f)).coerceIn(0.45f, 2.2f)
-        val echoMix = (preset.echoMix + echoFinePercent / 100f).coerceIn(0f, 0.75f)
-
-        val hopOut = GRAIN_SIZE / 2
-        val acc = FloatArray(input.size + GRAIN_SIZE)
-        val norm = FloatArray(input.size + GRAIN_SIZE)
-
-        val hann = FloatArray(GRAIN_SIZE) { i ->
-            (0.5 * (1.0 - cos(2.0 * PI * i / (GRAIN_SIZE - 1)))).toFloat()
-        }
-
-        // Overlap-add granular pitch shift preserving duration
-        var pos = 0
-        var wobblePhase = 0.0
-        while (pos + GRAIN_SIZE < input.size) {
-            val wobble = if (preset.wobbleHz > 0f) {
-                1.0 + 0.12 * sin(wobblePhase)
-            } else {
-                1.0
-            }
-            wobblePhase += 2.0 * PI * preset.wobbleHz * hopOut / SAMPLE_RATE
-            val effectivePitch = (pitchScale * wobble).toFloat()
-
-            for (i in 0 until GRAIN_SIZE) {
-                val srcFloat = pos + (i * effectivePitch)
-                val idx0 = srcFloat.toInt().coerceIn(0, input.size - 1)
-                val idx1 = (idx0 + 1).coerceIn(0, input.size - 1)
-                val frac = srcFloat - idx0
-                val sample = ((input[idx0] * (1f - frac) + input[idx1] * frac) / 32768f) * hann[i]
-                acc[pos + i] += sample
-                norm[pos + i] += hann[i]
-            }
-            pos += hopOut
-        }
-
-        val delayLen = (SAMPLE_RATE * 0.24f).toInt()
-        val delayBuf = FloatArray(delayLen)
-        var delayIdx = 0
-        var ringPhase = 0.0
-        var lpState = 0f
-        var hpState = 0f
-
-        val out = ShortArray(input.size)
-        for (i in out.indices) {
-            var s = if (norm[i] > 0.001f) acc[i] / norm[i] else input[i] / 32768f
-
-            if (preset.ringModHz > 0f) {
-                s *= sin(ringPhase).toFloat()
-                ringPhase += 2.0 * PI * preset.ringModHz / SAMPLE_RATE
-            }
-
-            if (preset.radioFilter) {
-                lpState += 0.34f * (s - lpState)
-                val bp = lpState - hpState
-                hpState += 0.08f * (lpState - hpState)
-                s = bp * 1.6f
-            }
-
-            if (preset.overdrive > 0f) {
-                val gain = 1f + preset.overdrive * 2.6f
-                s = (s * gain).coerceIn(-0.92f, 0.92f)
-            }
-
-            val d = delayBuf[delayIdx]
-            val mixed = (s + d * echoMix).coerceIn(-0.98f, 0.98f)
-            delayBuf[delayIdx] = mixed * 0.68f
-            delayIdx = (delayIdx + 1) % delayLen
-
-            out[i] = (mixed * 32000f).toInt().coerceIn(-32768, 32767).toShort()
-        }
-        return out
-    }
-
     fun saveTransformedWav(
         preset: VoicePreset,
         pitchFinePercent: Int,
-        echoFinePercent: Int
+        echoFinePercent: Int,
+        noiseGate: Boolean
     ): String? {
         val raw = recordedPcm
         if (raw.isEmpty()) return null
-        val processed = processBuffer(raw, preset, pitchFinePercent, echoFinePercent)
+        val dsp = VoiceDspPipeline()
+        val processed = ShortArray(raw.size) { i ->
+            val wet = dsp.processSample(raw[i] / 32768f, preset, pitchFinePercent, echoFinePercent, noiseGate)
+            (wet * 31500f).toInt().coerceIn(-32768, 32767).toShort()
+        }
         val wavBytes = encodeWav(processed, SAMPLE_RATE)
         val fileName = "HyperTurbo_${preset.name.lowercase()}_${System.currentTimeMillis()}.wav"
 
@@ -482,8 +551,9 @@ class VoiceChangerEngine(private val context: Context) {
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/HyperTurboX")
                 }
                 val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                uri?.let {
-                    context.contentResolver.openOutputStream(it)?.use { os -> os.write(wavBytes) }
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { os -> os.write(wavBytes) }
+                    lastSavedUri = uri
                 }
                 "Music/HyperTurboX/$fileName"
             } else {
@@ -491,10 +561,20 @@ class VoiceChangerEngine(private val context: Context) {
                 dir.mkdirs()
                 val file = File(dir, fileName)
                 FileOutputStream(file).use { it.write(wavBytes) }
+                lastSavedUri = Uri.fromFile(file)
                 file.absolutePath
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun buildShareIntent(): Intent? {
+        val uri = lastSavedUri ?: return null
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "audio/wav"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 
@@ -505,18 +585,16 @@ class VoiceChangerEngine(private val context: Context) {
         byteBuffer.putInt(36 + dataSize)
         byteBuffer.put("WAVE".toByteArray())
         byteBuffer.put("fmt ".toByteArray())
-        byteBuffer.putInt(16) // PCM chunk size
-        byteBuffer.putShort(1) // AudioFormat PCM
-        byteBuffer.putShort(1) // Mono
+        byteBuffer.putInt(16)
+        byteBuffer.putShort(1)
+        byteBuffer.putShort(1)
         byteBuffer.putInt(sampleRate)
         byteBuffer.putInt(sampleRate * 2)
-        byteBuffer.putShort(2) // Block align
-        byteBuffer.putShort(16) // Bits per sample
+        byteBuffer.putShort(2)
+        byteBuffer.putShort(16)
         byteBuffer.put("data".toByteArray())
         byteBuffer.putInt(dataSize)
-        for (s in samples) {
-            byteBuffer.putShort(s)
-        }
+        for (s in samples) byteBuffer.putShort(s)
         return byteBuffer.array()
     }
 
