@@ -243,6 +243,103 @@ class MainActivity : AppCompatActivity() {
         binding.btnAddApp.setOnClickListener {
             showAddGameDialog()
         }
+
+        setupAiAssistantCard()
+    }
+
+    private fun setupAiAssistantCard() {
+        val prompts = listOf(
+            "CODM Night" to "CODM dark map enemy spot + red dot",
+            "Battery Save" to "Phone gorom ho6e battery save",
+            "Gold Glass" to "Gold theme + more glass",
+            "Right Edge" to "Overlay right side",
+            "Boost FPS" to "Boost RAM and FPS lag fix",
+            "Madara Voice" to "Madara voice clear no echo",
+            "Goku Voice" to "Goku voice clear no echo"
+        )
+        val row = binding.aiQuickChipsRow
+        row.removeAllViews()
+        for ((chipLabel, cmd) in prompts) {
+            val tv = TextView(this).apply {
+                text = chipLabel
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                background = getDrawable(R.drawable.bg_tile)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    binding.etAiCommand.setText(cmd)
+                    runAiQuery(cmd)
+                }
+            }
+            row.addView(tv)
+        }
+
+        binding.btnRunAiCmd.setOnClickListener {
+            runAiQuery(binding.etAiCommand.text.toString())
+        }
+    }
+
+    private fun runAiQuery(query: String) {
+        binding.btnRunAiCmd.isEnabled = false
+        binding.btnRunAiCmd.text = "..."
+        HyperAiAssistant.executeCommand(query, prefs) { res ->
+            runOnUiThread {
+                binding.btnRunAiCmd.isEnabled = true
+                binding.btnRunAiCmd.text = "Ask AI"
+
+                val summary = if (res.appliedChanges.isNotEmpty()) {
+                    res.reply + "\n• " + res.appliedChanges.joinToString("\n• ")
+                } else {
+                    res.reply
+                }
+                binding.tvAiAssistantReply.text = summary
+                binding.tvAiAssistantReply.visibility = View.VISIBLE
+
+                // Sync all UI controls live
+                applyAppTheme()
+                binding.switchCrosshair.isChecked = prefs.crosshairEnabled
+                binding.crosshairPreview.applyPrefs(prefs)
+                renderCrosshairStyles()
+                renderCrosshairColors()
+                binding.switchColorFilter.isChecked = prefs.colorEnabled
+                binding.seekColorIntensity.progress = prefs.colorIntensity
+                binding.seekShadowLift.progress = prefs.shadowLift
+                binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+                updateColorPreview()
+                renderColorPresets()
+                renderVoicePresets()
+                binding.switchHudEnabled.isChecked = prefs.fpsHudEnabled
+                binding.switchOverlayRight.isChecked = prefs.overlayOnRight
+                binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, 47)
+                binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, 85)
+                refreshQuickChips()
+                pushOverlayRefresh()
+
+                if (res.toggleDnd != null) {
+                    val nm = getSystemService(NotificationManager::class.java)
+                    if (nm.isNotificationPolicyAccessGranted) {
+                        nm.setInterruptionFilter(
+                            if (res.toggleDnd) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                            else NotificationManager.INTERRUPTION_FILTER_ALL
+                        )
+                    }
+                }
+                if (res.triggerBoost) {
+                    runBoost(null)
+                }
+                when (res.openTab) {
+                    "voice" -> binding.bottomNav.selectedItemId = R.id.nav_voice
+                    "color" -> binding.bottomNav.selectedItemId = R.id.nav_color
+                    "aim" -> binding.bottomNav.selectedItemId = R.id.nav_crosshair
+                    "setup" -> binding.bottomNav.selectedItemId = R.id.nav_setup
+                }
+            }
+        }
     }
 
     private fun runBoost(gamePkg: String?, onDone: (() -> Unit)? = null) {
@@ -1189,6 +1286,109 @@ class MainActivity : AppCompatActivity() {
             }
             startActivity(i)
         }
+
+        setupCustomizerCard()
+        applyAppTheme()
+    }
+
+    private fun setupCustomizerCard() {
+        renderThemeAccents()
+
+        binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, 85)
+        binding.tvGlassGlow.text = "Aurora Glass Glow: ${prefs.glassGlowPercent}%"
+        binding.seekGlassGlow.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.glassGlowPercent = p + 15
+            binding.tvGlassGlow.text = "Aurora Glass Glow: ${prefs.glassGlowPercent}%"
+            applyAppTheme()
+        })
+
+        binding.switchOverlayRight.isChecked = prefs.overlayOnRight
+        binding.switchOverlayRight.setOnCheckedChangeListener { _, checked ->
+            prefs.overlayOnRight = checked
+            pushOverlayRefresh()
+            toast(if (checked) "Slide Handle ডান পাশে নেওয়া হয়েছে" else "Slide Handle বাম পাশে নেওয়া হয়েছে")
+        }
+
+        binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, 47)
+        binding.tvOverlayAlpha.text = "Overlay Panel Opacity: ${prefs.overlayPanelAlpha}%"
+        binding.seekOverlayAlpha.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.overlayPanelAlpha = p + 45
+            binding.tvOverlayAlpha.text = "Overlay Panel Opacity: ${prefs.overlayPanelAlpha}%"
+            pushOverlayRefresh()
+        })
+
+        binding.seekHandleWidth.progress = (prefs.handleWidthDp - 4).coerceIn(0, 10)
+        binding.tvHandleWidth.text = "Slide Handle Width: ${prefs.handleWidthDp} dp"
+        binding.seekHandleWidth.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.handleWidthDp = p + 4
+            binding.tvHandleWidth.text = "Slide Handle Width: ${prefs.handleWidthDp} dp"
+            pushOverlayRefresh()
+        })
+
+        binding.seekHandleAlpha.progress = (prefs.handleAlphaPercent - 25).coerceIn(0, 75)
+        binding.tvHandleAlpha.text = "Slide Handle Opacity: ${prefs.handleAlphaPercent}%"
+        binding.seekHandleAlpha.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.handleAlphaPercent = p + 25
+            binding.tvHandleAlpha.text = "Slide Handle Opacity: ${prefs.handleAlphaPercent}%"
+            pushOverlayRefresh()
+        })
+
+        binding.etGeminiKey.setText(prefs.geminiApiKey)
+        binding.btnSaveGeminiKey.setOnClickListener {
+            val key = binding.etGeminiKey.text.toString().trim()
+            prefs.geminiApiKey = key
+            toast(
+                if (key.isNotEmpty()) "✅ Gemini Cloud AI Key সেভ হয়েছে!"
+                else "Key মুছে ফেলা হয়েছে — Smart Local AI চালু আছে"
+            )
+        }
+    }
+
+    private fun renderThemeAccents() {
+        val row = binding.themeAccentRow
+        row.removeAllViews()
+        val colors = listOf("#00E5FF", "#FFD52E", "#FF3D57", "#00E676", "#9C6BFF", "#64D2FF")
+        for (hex in colors) {
+            val c = Color.parseColor(hex)
+            val selected = prefs.themeAccentHex.equals(hex, ignoreCase = true)
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(c)
+                    setStroke(if (selected) dp(3) else dp(1), if (selected) Color.WHITE else Color.DKGRAY)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) }
+                setOnClickListener {
+                    prefs.themeAccentHex = hex
+                    renderThemeAccents()
+                    applyAppTheme()
+                }
+            }
+            row.addView(dot)
+        }
+    }
+
+    private fun applyAppTheme() {
+        val accent = try {
+            Color.parseColor(prefs.themeAccentHex)
+        } catch (_: Exception) {
+            Color.parseColor("#00E5FF")
+        }
+        binding.glassAmbientBg.applyTheme(prefs.themeAccentHex, prefs.glassGlowPercent)
+        binding.tvDeviceSubtitle.setTextColor(accent)
+        binding.btnBoostNow.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+        binding.btnRunAiCmd.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+        binding.btnAiConvert.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf()
+        )
+        val tintList = android.content.res.ColorStateList(
+            states,
+            intArrayOf(accent, Color.argb(175, 255, 255, 255))
+        )
+        binding.bottomNav.itemIconTintList = tintList
+        binding.bottomNav.itemTextColor = tintList
     }
 
     private fun refreshPermissionsChecklist() {

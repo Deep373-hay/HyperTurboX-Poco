@@ -12,9 +12,8 @@ import android.util.AttributeSet
 import android.view.View
 
 /**
- * Rich cosmic aurora mesh background that makes transparent frosted glass cards truly pop.
- * On Android 12+ (including Poco X7 Pro HyperOS), applies native GPU RenderEffect blur
- * for an ultra-smooth liquid glass aesthetic with negligible battery overhead.
+ * Dynamic cosmic aurora mesh background driven by user themeAccentHex & glassGlowPercent.
+ * Uses native Android 12+ RenderEffect GPU blur on Poco X7 Pro HyperOS.
  */
 class GlassAmbientView @JvmOverloads constructor(
     context: Context,
@@ -24,10 +23,28 @@ class GlassAmbientView @JvmOverloads constructor(
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    private var accentColor: Int = Color.parseColor("#00E5FF")
+    private var glowScale: Float = 0.70f
+
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             setRenderEffect(RenderEffect.createBlurEffect(42f, 42f, Shader.TileMode.CLAMP))
         }
+    }
+
+    fun applyTheme(accentHex: String, glowPercent: Int) {
+        accentColor = try {
+            Color.parseColor(accentHex)
+        } catch (_: Exception) {
+            Color.parseColor("#00E5FF")
+        }
+        glowScale = (glowPercent.coerceIn(15, 100) / 100f)
+        invalidate()
+    }
+
+    private fun withGlow(color: Int, baseAlpha: Int): Int {
+        val a = (baseAlpha * glowScale).toInt().coerceIn(10, 220)
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -36,22 +53,20 @@ class GlassAmbientView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Deep luxury obsidian base
         canvas.drawColor(Color.parseColor("#05070E"))
 
-        // Top-left electric cyan aurora orb
-        drawOrb(canvas, w * 0.14f, h * 0.08f, w * 0.78f, Color.parseColor("#6600D9FF"))
-        // Top-right royal violet nebula orb
-        drawOrb(canvas, w * 0.92f, h * 0.22f, w * 0.72f, Color.parseColor("#627C3AED"))
-        // Mid-left neon magenta-rose accent orb
-        drawOrb(canvas, w * 0.10f, h * 0.54f, w * 0.66f, Color.parseColor("#44FF2E88"))
-        // Lower-right warm solar gold glow
-        drawOrb(canvas, w * 0.88f, h * 0.76f, w * 0.70f, Color.parseColor("#40FFB300"))
-        // Bottom emerald-cyan glow under floating glass dock
-        drawOrb(canvas, w * 0.35f, h * 0.96f, w * 0.62f, Color.parseColor("#4D00E676"))
+        // Primary user-accent aurora orb
+        drawOrb(canvas, w * 0.14f, h * 0.08f, w * 0.82f, withGlow(accentColor, 130))
+        // Secondary violet nebula orb
+        drawOrb(canvas, w * 0.92f, h * 0.22f, w * 0.74f, withGlow(Color.parseColor("#7C3AED"), 115))
+        // Mid-left warm rose glow
+        drawOrb(canvas, w * 0.10f, h * 0.56f, w * 0.66f, withGlow(Color.parseColor("#FF2E88"), 82))
+        // Lower-right accent echo orb
+        drawOrb(canvas, w * 0.88f, h * 0.78f, w * 0.72f, withGlow(accentColor, 95))
+        // Bottom emerald glow under floating dock
+        drawOrb(canvas, w * 0.35f, h * 0.96f, w * 0.62f, withGlow(Color.parseColor("#00E676"), 88))
 
-        // Delicate diagonal sheen veil for liquid crystal depth
-        tintPaint.color = Color.argb(26, 255, 255, 255)
+        tintPaint.color = Color.argb((28 * glowScale).toInt(), 255, 255, 255)
         canvas.drawCircle(w * 0.5f, h * 0.35f, w * 0.45f, tintPaint)
     }
 

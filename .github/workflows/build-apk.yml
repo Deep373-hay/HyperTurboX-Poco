@@ -40,25 +40,25 @@ jobs:
         run: gradle assembleRelease
       - name: Rename and Verify APK Signature
         run: |
-          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.4.0.apk
+          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.5.0.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.4.0.apk
+          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.5.0.apk
       - name: Clean up Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/hyperturbo-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-v1.4.0-apk
-          path: HyperTurboX-v1.4.0.apk
-      - name: Publish APK to GitHub Release v1.4.0
+          name: HyperTurboX-v1.5.0-apk
+          path: HyperTurboX-v1.5.0.apk
+      - name: Publish APK to GitHub Release v1.5.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.4.0 >/dev/null 2>&1; then
-            gh release upload v1.4.0 HyperTurboX-v1.4.0.apk --clobber
+          if gh release view v1.5.0 >/dev/null 2>&1; then
+            gh release upload v1.5.0 HyperTurboX-v1.5.0.apk --clobber
           else
-            gh release create v1.4.0 HyperTurboX-v1.4.0.apk \
-              --title "HyperTurbo X v1.4.0 — AI Zero-Shot Voice Conversion (Seed-VC) + Liquid Glass" \
-              --notes "Added in-app AI Zero-Shot Voice Conversion (Seed-VC Gradio 5 API client) inside the Voice tab! Pick any authorized reference audio clip (<=25s), record your voice in Hindi/Bengali/English, tap AI Convert, and play/save/share the neural-converted output. Supports both V1 Fast and V2 Style+Accent modes, editable server URL (defaults to public ZeroGPU Space https://plachta-seed-vc.hf.space or your own Colab/HF Space), quality steps & pitch shift sliders. Signed with the same permanent keystore for seamless in-app auto-update!"
+            gh release create v1.5.0 HyperTurboX-v1.5.0.apk \
+              --title "HyperTurbo X v1.5.0 — Smart AI Assistant + Full Theme & Overlay Customizer" \
+              --notes "1) Smart AI Assistant right on the Games Dashboard: type in English, Bengali, or Banglish (e.g. 'CODM dark map enemy spot + red dot', 'Phone gorom ho6e battery save', 'Gold theme + more glass', 'Overlay right side') — works instantly offline AND supports an optional private Gemini API key in Setup. 2) Full Theme, Glass & Overlay Customizer: 6 live Accent Theme colors, Aurora Glass Glow slider, Left/Right Slide Handle toggle, Overlay Panel Opacity slider, Handle Width & Opacity sliders. 3) Includes Seed-VC AI Zero-Shot Voice Conversion (V1/V2 Gradio 5 API), 8 zero-echo Anime vocal profiles, Color Enhance Pro, Crosshair & persistent release signing for automatic in-app updates!"
           fi

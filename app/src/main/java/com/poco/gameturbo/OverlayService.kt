@@ -118,6 +118,7 @@ class OverlayService : Service() {
                     syncCrosshairOverlay()
                     syncHudOverlay()
                     syncTimerOverlay()
+                    syncEdgeHandle()
                     refreshSidebarVisuals()
                 }
                 return START_STICKY
@@ -355,23 +356,23 @@ class OverlayService : Service() {
     // ==================== SWIPE-TO-OPEN EDGE HANDLE ====================
 
     private fun setupEdgeHandle() {
+        handleOnRight = prefs.overlayOnRight
         val handle = View(this).apply {
             background = getDrawable(R.drawable.bg_gt_handle)
-            alpha = 0.55f
+            alpha = prefs.handleAlphaPercent / 100f
         }
         val params = WindowManager.LayoutParams(
-            dp(6),
+            dp(prefs.handleWidthDp),
             dp(86),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or if (handleOnRight) Gravity.END else Gravity.START
             x = dp(2)
             y = (resources.displayMetrics.heightPixels * 0.28f).toInt()
         }
 
-        var initX = 0
         var initY = 0
         var startRawX = 0f
         var startRawY = 0f
@@ -381,20 +382,18 @@ class OverlayService : Service() {
         handle.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    initX = params.x
                     initY = params.y
                     startRawX = event.rawX
                     startRawY = event.rawY
                     openedBySwipe = false
                     dragging = false
-                    handle.alpha = 0.95f
+                    handle.alpha = 0.96f
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - startRawX
                     val dy = event.rawY - startRawY
-                    // Swipe inward immediately slides out Game Turbo just like HyperOS!
                     val swipedInward = (!handleOnRight && dx > dp(26)) || (handleOnRight && dx < -dp(26))
                     if (swipedInward && !openedBySwipe && abs(dy) < dp(60)) {
                         openedBySwipe = true
@@ -410,7 +409,7 @@ class OverlayService : Service() {
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    handle.alpha = 0.55f
+                    handle.alpha = prefs.handleAlphaPercent / 100f
                     if (!openedBySwipe && !dragging) {
                         toggleSidebar()
                     }
@@ -426,6 +425,23 @@ class OverlayService : Service() {
         edgeHandleParams = params
     }
 
+    private fun syncEdgeHandle() {
+        handleOnRight = prefs.overlayOnRight
+        val h = edgeHandleView ?: return
+        val p = edgeHandleParams ?: return
+        p.width = dp(prefs.handleWidthDp)
+        p.gravity = Gravity.TOP or if (handleOnRight) Gravity.END else Gravity.START
+        h.alpha = prefs.handleAlphaPercent / 100f
+        safeUpdateLayout(h, p)
+
+        sidebarView?.let { sv ->
+            val sp = sidebarParams ?: return@let
+            sp.gravity = Gravity.CENTER_VERTICAL or if (handleOnRight) Gravity.END else Gravity.START
+            sv.background?.alpha = (prefs.overlayPanelAlpha * 255 / 100).coerceIn(115, 245)
+            safeUpdateLayout(sv, sp)
+        }
+    }
+
     // ==================== GAME TURBO PANEL + SUB-PANELS ====================
 
     private fun toggleSidebar() {
@@ -434,7 +450,9 @@ class OverlayService : Service() {
 
     private fun openSidebar() {
         if (sidebarView != null) return
+        handleOnRight = prefs.overlayOnRight
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_sidebar, null)
+        view.background?.alpha = (prefs.overlayPanelAlpha * 255 / 100).coerceIn(115, 245)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -442,7 +460,7 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            gravity = Gravity.CENTER_VERTICAL or if (handleOnRight) Gravity.END else Gravity.START
             x = dp(16)
             y = 0
         }
@@ -451,8 +469,7 @@ class OverlayService : Service() {
         bindVoiceSubPanel(view)
         bindColorSubPanel(view)
 
-        // Smooth HyperOS slide-in animation
-        view.translationX = -dp(240).toFloat()
+        view.translationX = (if (handleOnRight) dp(240) else -dp(240)).toFloat()
         view.alpha = 0.0f
         safeAddView(view, params)
         sidebarView = view
@@ -474,7 +491,7 @@ class OverlayService : Service() {
         sidebarView = null
         sidebarParams = null
         view.animate()
-            .translationX(-dp(240).toFloat())
+            .translationX((if (handleOnRight) dp(240) else -dp(240)).toFloat())
             .alpha(0f)
             .setDuration(150L)
             .withEndAction { safeRemoveView(view) }

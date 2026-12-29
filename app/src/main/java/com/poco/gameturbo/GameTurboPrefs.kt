@@ -254,6 +254,62 @@ class GameTurboPrefs(context: Context) {
         get() = prefs.getInt("ai_pitch_shift", 0)
         set(value) = prefs.edit().putInt("ai_pitch_shift", value.coerceIn(-12, 12)).apply()
 
+    // Smart AI Assistant (optional BYO Gemini API key stored privately on device)
+    var geminiApiKey: String
+        get() = prefs.getString("gemini_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("gemini_api_key", value.trim()).apply()
+
+    // Full Theme & Liquid Glass Customization
+    var themeAccentHex: String
+        get() = prefs.getString("theme_accent_hex", "#00E5FF") ?: "#00E5FF"
+        set(value) = prefs.edit().putString("theme_accent_hex", value).apply()
+
+    var glassGlowPercent: Int
+        get() = prefs.getInt("glass_glow_pct", 70)
+        set(value) = prefs.edit().putInt("glass_glow_pct", value.coerceIn(15, 100)).apply()
+
+    // Floating Overlay Customization
+    var overlayOnRight: Boolean
+        get() = prefs.getBoolean("overlay_on_right", false)
+        set(value) = prefs.edit().putBoolean("overlay_on_right", value).apply()
+
+    var overlayPanelAlpha: Int
+        get() = prefs.getInt("overlay_panel_alpha", 70) // 45..92%
+        set(value) = prefs.edit().putInt("overlay_panel_alpha", value.coerceIn(45, 92)).apply()
+
+    var handleWidthDp: Int
+        get() = prefs.getInt("handle_width_dp", 7)
+        set(value) = prefs.edit().putInt("handle_width_dp", value.coerceIn(4, 14)).apply()
+
+    var handleAlphaPercent: Int
+        get() = prefs.getInt("handle_alpha_pct", 60)
+        set(value) = prefs.edit().putInt("handle_alpha_pct", value.coerceIn(25, 100)).apply()
+
+    // User-created custom Voice Studio profiles (JSON)
+    var customVoiceName: String
+        get() = prefs.getString("custom_voice_name", "My Custom Voice") ?: "My Custom Voice"
+        set(value) = prefs.edit().putString("custom_voice_name", value.trim().ifEmpty { "My Custom Voice" }).apply()
+
+    var customVoicePitch: Int
+        get() = prefs.getInt("custom_voice_pitch", 100) // 55..195 (%)
+        set(value) = prefs.edit().putInt("custom_voice_pitch", value.coerceIn(55, 195)).apply()
+
+    var customVoiceBassDb: Int
+        get() = prefs.getInt("custom_voice_bass", 0) // -8..+8 dB
+        set(value) = prefs.edit().putInt("custom_voice_bass", value.coerceIn(-8, 8)).apply()
+
+    var customVoiceMidDb: Int
+        get() = prefs.getInt("custom_voice_mid", 2) // -6..+8 dB
+        set(value) = prefs.edit().putInt("custom_voice_mid", value.coerceIn(-6, 8)).apply()
+
+    var customVoiceHighDb: Int
+        get() = prefs.getInt("custom_voice_high", 2) // -6..+8 dB
+        set(value) = prefs.edit().putInt("custom_voice_high", value.coerceIn(-6, 8)).apply()
+
+    var useCustomVoice: Boolean
+        get() = prefs.getBoolean("use_custom_voice", false)
+        set(value) = prefs.edit().putBoolean("use_custom_voice", value).apply()
+
     var pinnedPackages: Set<String>
         get() = prefs.getStringSet("pinned_games", emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet("pinned_games", value).apply()
