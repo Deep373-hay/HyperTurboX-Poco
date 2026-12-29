@@ -9,6 +9,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -38,7 +40,7 @@ class VoiceChangerEngine(private val context: Context) {
     companion object {
         const val SAMPLE_RATE = 24000
         private const val MAX_RECORD_SECONDS = 20
-        private const val PITCH_BUF_SIZE = 2048 // circular delay buffer (~85ms)
+        private const val PITCH_BUF_SIZE = 1024 // tight ~42ms buffer (~19ms window = ZERO slapback echo!)
     }
 
     private var recordThread: Thread? = null
@@ -61,15 +63,15 @@ class VoiceChangerEngine(private val context: Context) {
         private var writeIdx = 0
         private var grainPhase = 0.0
 
-        private val echoLen = (SAMPLE_RATE * 0.24f).toInt()
+        private val echoLen = (SAMPLE_RATE * 0.16f).toInt()
         private val echoBuf = FloatArray(echoLen)
         private var echoIdx = 0
 
-        private val combLen = (SAMPLE_RATE * 0.011f).toInt() // robotic metallic delay
+        private val combLen = (SAMPLE_RATE * 0.008f).toInt() // crisp robotic metallic delay
         private val combBuf = FloatArray(combLen)
         private var combIdx = 0
 
-        private val chorusLen = (SAMPLE_RATE * 0.028f).toInt()
+        private val chorusLen = (SAMPLE_RATE * 0.020f).toInt()
         private val chorusBuf = FloatArray(chorusLen)
         private var chorusIdx = 0
 
@@ -95,9 +97,9 @@ class VoiceChangerEngine(private val context: Context) {
             var s = inputSample
             if (noiseGate) {
                 val lvl = abs(s)
-                gateEnv = if (lvl > gateEnv) gateEnv * 0.85f + lvl * 0.15f else gateEnv * 0.996f + lvl * 0.004f
-                if (gateEnv < 0.012f) {
-                    s *= (gateEnv / 0.012f).coerceIn(0f, 1f)
+                gateEnv = if (lvl > gateEnv) gateEnv * 0.85f + lvl * 0.15f else gateEnv * 0.994f + lvl * 0.006f
+                if (gateEnv < 0.014f) {
+                    s *= (gateEnv / 0.014f).coerceIn(0f, 1f)
                 }
             }
 
@@ -107,23 +109,23 @@ class VoiceChangerEngine(private val context: Context) {
             // Pitch modulation (Alien/Cartoon wobble)
             var pitch = (preset.pitchFactor * (1f + pitchFinePercent / 100f)).coerceIn(0.45f, 2.25f)
             if (preset.wobbleHz > 0f) {
-                pitch = (pitch * (1.0 + 0.13 * sin(wobblePhase))).toFloat().coerceIn(0.45f, 2.3f)
+                pitch = (pitch * (1.0 + 0.11 * sin(wobblePhase))).toFloat().coerceIn(0.45f, 2.3f)
                 wobblePhase += 2.0 * PI * preset.wobbleHz / SAMPLE_RATE
             }
 
-            // Dual-tap circular granular pitch shifter (classic click-free vocal shifter!)
-            val slope = 1.0 - pitch // relative read drift speed
-            val windowSamples = PITCH_BUF_SIZE * 0.55
+            // Tight dual-tap circular granular pitch shifter (~19ms window = crystal-clear, zero double-voice echo)
+            val slope = 1.0 - pitch
+            val windowSamples = 460.0
 
             if (abs(pitch - 1.0f) > 0.02f) {
                 grainPhase += (slope / windowSamples)
-                grainPhase -= kotlin.math.floor(grainPhase) // wrap 0..1
+                grainPhase -= kotlin.math.floor(grainPhase)
 
                 val p0 = grainPhase
                 val p1 = (grainPhase + 0.5) % 1.0
 
-                val delay0 = 16.0 + p0 * windowSamples
-                val delay1 = 16.0 + p1 * windowSamples
+                val delay0 = 8.0 + p0 * windowSamples
+                val delay1 = 8.0 + p1 * windowSamples
 
                 val s0 = readCircular(delay0)
                 val s1 = readCircular(delay1)
@@ -253,19 +255,18 @@ class VoiceChangerEngine(private val context: Context) {
             ).coerceAtLeast(2048)
 
             var recorder: AudioRecord? = null
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
             try {
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf * 2
-                )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder = createCleanRecorder(minBuf * 2)
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
                     isRecording = false
                     onError("মাইক্রোফোন চালু করা যায়নি")
                     return@Thread
                 }
+                val fx = attachHardwareFx(recorder.audioSessionId)
+                aec = fx.first
+                ns = fx.second
 
                 val out = ByteArrayOutputStream()
                 val buf = ShortArray(1024)
@@ -301,6 +302,8 @@ class VoiceChangerEngine(private val context: Context) {
                 isRecording = false
                 onError(e.message ?: "রেকর্ডিং এরর")
             } finally {
+                try { aec?.release() } catch (_: Exception) {}
+                try { ns?.release() } catch (_: Exception) {}
                 try {
                     recorder?.stop()
                     recorder?.release()
@@ -311,6 +314,48 @@ class VoiceChangerEngine(private val context: Context) {
             isDaemon = true
             start()
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createCleanRecorder(bufferBytes: Int): AudioRecord? {
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+        for (src in sources) {
+            try {
+                val r = AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes
+                )
+                if (r.state == AudioRecord.STATE_INITIALIZED) return r
+                r.release()
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    private fun attachHardwareFx(sessionId: Int): Pair<AcousticEchoCanceler?, NoiseSuppressor?> {
+        var aec: AcousticEchoCanceler? = null
+        var ns: NoiseSuppressor? = null
+        try {
+            if (AcousticEchoCanceler.isAvailable()) {
+                aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+            }
+        } catch (_: Exception) {
+        }
+        return Pair(aec, ns)
     }
 
     fun stopRecording() {
@@ -436,18 +481,23 @@ class VoiceChangerEngine(private val context: Context) {
 
             var recorder: AudioRecord? = null
             var track: AudioTrack? = null
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
             try {
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minIn * 2
-                )
+                recorder = createCleanRecorder(minIn * 2)
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    isMonitoring = false
+                    onError("লাইভ মনিটর চালু করতে মাইক পারমিশন দিন")
+                    return@Thread
+                }
+                val fx = attachHardwareFx(recorder.audioSessionId)
+                aec = fx.first
+                ns = fx.second
+
                 track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
@@ -460,13 +510,8 @@ class VoiceChangerEngine(private val context: Context) {
                     )
                     .setBufferSizeInBytes(minOut * 2)
                     .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setSessionId(recorder.audioSessionId)
                     .build()
-
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    isMonitoring = false
-                    onError("লাইভ মনিটর চালু করতে মাইক পারমিশন দিন")
-                    return@Thread
-                }
 
                 val dsp = VoiceDspPipeline()
                 val inBuf = ShortArray(512)
@@ -500,6 +545,8 @@ class VoiceChangerEngine(private val context: Context) {
             } finally {
                 isMonitoring = false
                 onLevel(0)
+                try { aec?.release() } catch (_: Exception) {}
+                try { ns?.release() } catch (_: Exception) {}
                 try {
                     recorder?.stop()
                     recorder?.release()

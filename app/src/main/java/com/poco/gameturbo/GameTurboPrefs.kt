@@ -65,20 +65,20 @@ enum class VoicePreset(
     val radioFilter: Boolean = false,
     val megaphoneFilter: Boolean = false
 ) {
-    ORIGINAL(0, "Original", "ORI", "আসল ভয়েস", 1.00f),
-    GIRL(1, "Girl", "GRL", "মিষ্টি ফিমেল", 1.50f, bassGain = -0.35f, trebleGain = 0.48f, echoMix = 0.04f),
-    WOMAN(2, "Woman", "WMN", "স্মুথ ফিমেল", 1.28f, bassGain = -0.22f, trebleGain = 0.30f, echoMix = 0.05f),
-    ANIME(3, "Anime", "ANM", "কিউট অ্যানিমে", 1.72f, bassGain = -0.45f, trebleGain = 0.62f, chorusMix = 0.14f),
-    MAN(4, "Man Deep", "MAN", "গম্ভীর মেল", 0.76f, bassGain = 0.55f, trebleGain = -0.18f, echoMix = 0.06f),
-    CARTOON(5, "Cartoon", "CRT", "ফানি কার্টুন", 1.88f, bassGain = -0.35f, trebleGain = 0.55f, wobbleHz = 3.2f),
-    ROBOT(6, "Robot", "RBT", "মেটালিক সাইবর্গ", 0.96f, ringModHz = 62f, combMix = 0.48f, overdrive = 0.18f, bitcrushSteps = 18),
-    AUTOTUNE(7, "Synth", "SYN", "ইলেকট্রো ভোকাল", 1.08f, trebleGain = 0.25f, ringModHz = 110f, chorusMix = 0.45f, echoMix = 0.16f),
-    MONSTER(8, "Monster", "MNS", "ডেমন বস", 0.58f, bassGain = 0.78f, trebleGain = -0.25f, ringModHz = 24f, echoMix = 0.28f, echoFeedback = 0.65f, overdrive = 0.38f),
-    GHOST(9, "Ghost", "GHT", "ভূতুড়ে ইকো", 0.84f, bassGain = 0.22f, trebleGain = 0.18f, echoMix = 0.52f, echoFeedback = 0.72f, tremoloHz = 5.0f),
-    ALIEN(10, "Alien", "ALN", "সাই-ফাই এলিয়েন", 1.18f, ringModHz = 42f, wobbleHz = 6.0f, echoMix = 0.26f, chorusMix = 0.28f),
-    RADIO(11, "Radio", "RAD", "স্কোয়াড কমস", 1.00f, overdrive = 0.32f, radioFilter = true, echoMix = 0.03f),
-    MEGAPHONE(12, "Mega", "MGP", "লাউডস্পিকার", 1.02f, overdrive = 0.55f, megaphoneFilter = true, echoMix = 0.18f, echoFeedback = 0.45f),
-    HELIUM(13, "Helium", "HLM", "সুপার হাই", 1.98f, bassGain = -0.5f, trebleGain = 0.65f);
+    ORIGINAL(0, "Original", "ORI", "আসল ক্লিয়ার ভয়েস", 1.00f),
+    GIRL(1, "Girl", "GRL", "ক্লিয়ার ফিমেল", 1.48f, bassGain = -0.32f, trebleGain = 0.36f, echoMix = 0f),
+    WOMAN(2, "Woman", "WMN", "স্মুথ ফিমেল", 1.26f, bassGain = -0.18f, trebleGain = 0.24f, echoMix = 0f),
+    ANIME(3, "Anime", "ANM", "কিউট অ্যানিমে", 1.68f, bassGain = -0.40f, trebleGain = 0.45f, echoMix = 0f),
+    MAN(4, "Man Deep", "MAN", "ক্লিয়ার ডিপ মেল", 0.78f, bassGain = 0.42f, trebleGain = -0.10f, echoMix = 0f),
+    CARTOON(5, "Cartoon", "CRT", "ফানি কার্টুন", 1.82f, bassGain = -0.30f, trebleGain = 0.42f, echoMix = 0f),
+    ROBOT(6, "Robot", "RBT", "শার্প রোবট", 0.98f, ringModHz = 56f, overdrive = 0.14f, bitcrushSteps = 24, echoMix = 0f),
+    AUTOTUNE(7, "Synth", "SYN", "ক্লিয়ার ইলেকট্রো", 1.06f, trebleGain = 0.22f, ringModHz = 92f, echoMix = 0f),
+    MONSTER(8, "Monster", "MNS", "হেভি বস ভয়েস", 0.62f, bassGain = 0.58f, trebleGain = -0.16f, ringModHz = 22f, echoMix = 0.06f, echoFeedback = 0.22f, overdrive = 0.26f),
+    GHOST(9, "Ghost", "GHT", "স্পুকি ভয়েস", 0.85f, bassGain = 0.16f, trebleGain = 0.15f, echoMix = 0.20f, echoFeedback = 0.36f, tremoloHz = 4.5f),
+    ALIEN(10, "Alien", "ALN", "সাই-ফাই এলিয়েন", 1.16f, ringModHz = 38f, wobbleHz = 4.5f, echoMix = 0f),
+    RADIO(11, "Radio", "RAD", "স্কোয়াড কমস", 1.00f, overdrive = 0.24f, radioFilter = true, echoMix = 0f),
+    MEGAPHONE(12, "Mega", "MGP", "লাউডস্পিকার", 1.02f, overdrive = 0.36f, megaphoneFilter = true, echoMix = 0f),
+    HELIUM(13, "Helium", "HLM", "হাই হিলিয়াম", 1.94f, bassGain = -0.45f, trebleGain = 0.48f, echoMix = 0f);
 
     companion object {
         fun fromId(id: Int): VoicePreset = entries.firstOrNull { it.id == id } ?: ORIGINAL

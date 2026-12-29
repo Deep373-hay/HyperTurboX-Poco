@@ -40,25 +40,25 @@ jobs:
         run: gradle assembleRelease
       - name: Rename and Verify APK Signature
         run: |
-          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.2.0.apk
+          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.2.1.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.2.0.apk
+          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.2.1.apk
       - name: Clean up Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/hyperturbo-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-v1.2.0-apk
-          path: HyperTurboX-v1.2.0.apk
-      - name: Publish APK to GitHub Release v1.2.0
+          name: HyperTurboX-v1.2.1-apk
+          path: HyperTurboX-v1.2.1.apk
+      - name: Publish APK to GitHub Release v1.2.1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.2.0 >/dev/null 2>&1; then
-            gh release upload v1.2.0 HyperTurboX-v1.2.0.apk --clobber
+          if gh release view v1.2.1 >/dev/null 2>&1; then
+            gh release upload v1.2.1 HyperTurboX-v1.2.1.apk --clobber
           else
-            gh release create v1.2.0 HyperTurboX-v1.2.0.apk \
-              --title "HyperTurbo X v1.2.0 — In-App Auto-Updater + Fixed Persistent Signing" \
-              --notes "1) Fixed 'App not installed' permanently using a single persistent Release keystore (v1+v2+v3). Uninstall old v1.0.0 once, install v1.2.0, and every future update installs smoothly on top! 2) Added In-App Auto-Updater: automatically checks GitHub Releases every time you open the app, downloads APK with live progress bar, and opens the installer right inside HyperTurbo X!"
+            gh release create v1.2.1 HyperTurboX-v1.2.1.apk \
+              --title "HyperTurbo X v1.2.1 — Crystal-Clear Zero-Echo Voice + Auto-Updater" \
+              --notes "1) Removed unwanted echo/chorus/comb reverb from all normal voice presets and tightened the granular pitch shifter window (~19ms) so voices sound sharp and crystal-clear with ZERO double-voice slapback echo. 2) Enabled Poco X7 Pro hardware AcousticEchoCanceler & NoiseSuppressor via VOICE_COMMUNICATION mic routing. 3) Signed with the same permanent Release keystore as v1.2.0, so v1.2.0 users get the in-app auto-update popup automatically!"
           fi
