@@ -11,13 +11,41 @@ android {
         applicationId = "com.poco.gameturbo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
+    }
+
+    val keystorePath = System.getenv("KEYSTORE_FILE")
+    val keystorePass = System.getenv("KEYSTORE_PASSWORD")
+    val keyAliasEnv = System.getenv("KEY_ALIAS")
+    val keyPassEnv = System.getenv("KEY_PASSWORD")
+    val hasReleaseKey = !keystorePath.isNullOrBlank() &&
+        file(keystorePath).exists() &&
+        !keystorePass.isNullOrBlank() &&
+        !keyAliasEnv.isNullOrBlank() &&
+        !keyPassEnv.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePass
+                keyAlias = keyAliasEnv
+                keyPassword = keyPassEnv
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

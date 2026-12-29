@@ -22,23 +22,43 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.8'
-      - name: Build Debug APK
-        run: gradle assembleDebug
-      - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk HyperTurboX-v1.1.0.apk
+      - name: Restore Persistent Signing Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: KEYSTORE_B64 secret missing!" >&2
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/hyperturbo-release.jks"
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/hyperturbo-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Rename and Verify APK Signature
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.1.1.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.1.1.apk
+      - name: Clean up Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hyperturbo-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-v1.1.0-apk
-          path: HyperTurboX-v1.1.0.apk
-      - name: Publish APK to GitHub Release v1.1.0
+          name: HyperTurboX-v1.1.1-apk
+          path: HyperTurboX-v1.1.1.apk
+      - name: Publish APK to GitHub Release v1.1.1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 HyperTurboX-v1.1.0.apk --clobber
+          if gh release view v1.1.1 >/dev/null 2>&1; then
+            gh release upload v1.1.1 HyperTurboX-v1.1.1.apk --clobber
           else
-            gh release create v1.1.0 HyperTurboX-v1.1.0.apk \
-              --title "HyperTurbo X v1.1.0 — HyperOS Game Turbo Style + Pro Color & Voice v2" \
-              --notes "Poco X7 Pro (HyperOS) Game Turbo UI রিমডেল (বাম পাশের অ্যাপ ডক বাদ দিয়ে স্লিম স্লাইড-হ্যান্ডেল ও ৩x৪ সার্কুলার আইকন গ্রিড)। Includes Voice Changer DSP v2 (14 Presets, 24kHz, Noise Gate, live switch, in-game drawer) and Color Enhance Pro (10 presets, Shadow Lift, Vignette, in-game drawer, Brightness slider & ADB saturation commands)."
+            gh release create v1.1.1 HyperTurboX-v1.1.1.apk \
+              --title "HyperTurbo X v1.1.1 — Fixed Install (Persistent Signed Release APK)" \
+              --notes "Fixes 'App not installed' error caused by mismatched random debug keys on earlier GitHub Actions builds. Now built as a proper non-debuggable Release APK signed with a permanent keystore (v1+v2+v3 schemes). First time only: uninstall old v1.0.0/v1.1.0, then install v1.1.1. All future updates will install directly without uninstalling!"
           fi
