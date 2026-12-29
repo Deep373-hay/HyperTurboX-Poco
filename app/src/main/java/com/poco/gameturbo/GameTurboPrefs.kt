@@ -45,43 +45,76 @@ enum class ColorPreset(
     }
 }
 
+/**
+ * Anime Character Hindi Vocal Profiles (Studio Biquad 3-Band EQ + Compressor + Crisp ~18ms Pitch Shifter).
+ * All presets have ZERO echo so Hindi/Bengali words sound sharp and clear.
+ */
 enum class VoicePreset(
     val id: Int,
     val label: String,
-    val badge: String,
+    val tag: String,
     val subtitle: String,
+    val accentHex: String,
     val pitchFactor: Float,
-    val bassGain: Float = 0f,
-    val trebleGain: Float = 0f,
-    val ringModHz: Float = 0f,
-    val echoMix: Float = 0f,
-    val echoFeedback: Float = 0.55f,
-    val overdrive: Float = 0f,
-    val wobbleHz: Float = 0f,
-    val tremoloHz: Float = 0f,
-    val combMix: Float = 0f,
-    val chorusMix: Float = 0f,
-    val bitcrushSteps: Int = 0,
-    val radioFilter: Boolean = false,
-    val megaphoneFilter: Boolean = false
+    val lowGainDb: Float,      // 180Hz low shelf
+    val midFreqHz: Float,      // presence peak center
+    val midGainDb: Float,      // vocal clarity / character punch
+    val highGainDb: Float,     // 4800Hz air/brightness shelf
+    val gritDrive: Float = 0f, // subtle vocal edge/rasp
+    val compRatio: Float = 2.4f,
+    val outputGain: Float = 1.15f
 ) {
-    ORIGINAL(0, "Original", "ORI", "আসল ক্লিয়ার ভয়েস", 1.00f),
-    GIRL(1, "Girl", "GRL", "ক্লিয়ার ফিমেল", 1.48f, bassGain = -0.32f, trebleGain = 0.36f, echoMix = 0f),
-    WOMAN(2, "Woman", "WMN", "স্মুথ ফিমেল", 1.26f, bassGain = -0.18f, trebleGain = 0.24f, echoMix = 0f),
-    ANIME(3, "Anime", "ANM", "কিউট অ্যানিমে", 1.68f, bassGain = -0.40f, trebleGain = 0.45f, echoMix = 0f),
-    MAN(4, "Man Deep", "MAN", "ক্লিয়ার ডিপ মেল", 0.78f, bassGain = 0.42f, trebleGain = -0.10f, echoMix = 0f),
-    CARTOON(5, "Cartoon", "CRT", "ফানি কার্টুন", 1.82f, bassGain = -0.30f, trebleGain = 0.42f, echoMix = 0f),
-    ROBOT(6, "Robot", "RBT", "শার্প রোবট", 0.98f, ringModHz = 56f, overdrive = 0.14f, bitcrushSteps = 24, echoMix = 0f),
-    AUTOTUNE(7, "Synth", "SYN", "ক্লিয়ার ইলেকট্রো", 1.06f, trebleGain = 0.22f, ringModHz = 92f, echoMix = 0f),
-    MONSTER(8, "Monster", "MNS", "হেভি বস ভয়েস", 0.62f, bassGain = 0.58f, trebleGain = -0.16f, ringModHz = 22f, echoMix = 0.06f, echoFeedback = 0.22f, overdrive = 0.26f),
-    GHOST(9, "Ghost", "GHT", "স্পুকি ভয়েস", 0.85f, bassGain = 0.16f, trebleGain = 0.15f, echoMix = 0.20f, echoFeedback = 0.36f, tremoloHz = 4.5f),
-    ALIEN(10, "Alien", "ALN", "সাই-ফাই এলিয়েন", 1.16f, ringModHz = 38f, wobbleHz = 4.5f, echoMix = 0f),
-    RADIO(11, "Radio", "RAD", "স্কোয়াড কমস", 1.00f, overdrive = 0.24f, radioFilter = true, echoMix = 0f),
-    MEGAPHONE(12, "Mega", "MGP", "লাউডস্পিকার", 1.02f, overdrive = 0.36f, megaphoneFilter = true, echoMix = 0f),
-    HELIUM(13, "Helium", "HLM", "হাই হিলিয়াম", 1.94f, bassGain = -0.45f, trebleGain = 0.48f, echoMix = 0f);
+    ORIGINAL(
+        id = 0, label = "Original", tag = "REAL", subtitle = "আসল ক্লিয়ার ভয়েস",
+        accentHex = "#CBD5E1", pitchFactor = 1.00f,
+        lowGainDb = 0f, midFreqHz = 2200f, midGainDb = 2.0f, highGainDb = 1.5f,
+        compRatio = 1.8f, outputGain = 1.08f
+    ),
+    GOKU(
+        id = 1, label = "Goku", tag = "SSJ", subtitle = "এনার্জেটিক হিরো টোন",
+        accentHex = "#FF9E00", pitchFactor = 1.11f,
+        lowGainDb = 1.5f, midFreqHz = 2100f, midGainDb = 5.5f, highGainDb = 3.2f,
+        gritDrive = 0.08f, compRatio = 3.0f, outputGain = 1.24f
+    ),
+    NARUTO(
+        id = 2, label = "Naruto", tag = "9TL", subtitle = "স্পিডি ইয়ুথ র‍্যাস্প",
+        accentHex = "#FF6D00", pitchFactor = 1.24f,
+        lowGainDb = -1.8f, midFreqHz = 2500f, midGainDb = 5.0f, highGainDb = 4.0f,
+        gritDrive = 0.14f, compRatio = 3.2f, outputGain = 1.24f
+    ),
+    JINWOO(
+        id = 3, label = "Sung Jinwoo", tag = "SHW", subtitle = "কোল্ড ডিপ মনার্ক",
+        accentHex = "#9C6BFF", pitchFactor = 0.83f,
+        lowGainDb = 4.5f, midFreqHz = 1850f, midGainDb = 3.5f, highGainDb = 2.2f,
+        gritDrive = 0.04f, compRatio = 2.8f, outputGain = 1.22f
+    ),
+    MADARA(
+        id = 4, label = "Madara", tag = "UCH", subtitle = "হেভি ডিপ ভিলেন",
+        accentHex = "#FF3D57", pitchFactor = 0.72f,
+        lowGainDb = 6.5f, midFreqHz = 1650f, midGainDb = 4.2f, highGainDb = 1.8f,
+        gritDrive = 0.11f, compRatio = 3.4f, outputGain = 1.32f
+    ),
+    ITACHI(
+        id = 5, label = "Itachi", tag = "MNG", subtitle = "কাম লো ব্যারিটোন",
+        accentHex = "#E53935", pitchFactor = 0.80f,
+        lowGainDb = 4.0f, midFreqHz = 1750f, midGainDb = 2.8f, highGainDb = 1.2f,
+        gritDrive = 0.0f, compRatio = 2.5f, outputGain = 1.18f
+    ),
+    ALYA(
+        id = 6, label = "Alya", tag = "ICE", subtitle = "ব্রাইট কিউট গার্ল",
+        accentHex = "#64D2FF", pitchFactor = 1.46f,
+        lowGainDb = -4.5f, midFreqHz = 2900f, midGainDb = 4.5f, highGainDb = 5.0f,
+        gritDrive = 0.0f, compRatio = 2.6f, outputGain = 1.25f
+    ),
+    HINATA(
+        id = 7, label = "Hinata", tag = "BYK", subtitle = "সফট জেন্টল গার্ল",
+        accentHex = "#D8B4FE", pitchFactor = 1.34f,
+        lowGainDb = -3.2f, midFreqHz = 2600f, midGainDb = 2.8f, highGainDb = 4.4f,
+        gritDrive = 0.0f, compRatio = 2.2f, outputGain = 1.20f
+    );
 
     companion object {
-        fun fromId(id: Int): VoicePreset = entries.firstOrNull { it.id == id } ?: ORIGINAL
+        fun fromId(id: Int): VoicePreset = entries.firstOrNull { it.id == id } ?: GOKU
     }
 }
 
@@ -126,7 +159,7 @@ class GameTurboPrefs(context: Context) {
         get() = prefs.getInt("crosshair_offset_y", 0)
         set(value) = prefs.edit().putInt("crosshair_offset_y", value).apply()
 
-    // Layered Color Enhance Overlay (capped total alpha <= 32% for HyperOS Android 12+ touch safety)
+    // Layered Color Enhance Overlay (capped total alpha <= 30% for HyperOS touch safety)
     var colorEnabled: Boolean
         get() = prefs.getBoolean("color_enabled", false)
         set(value) = prefs.edit().putBoolean("color_enabled", value).apply()
@@ -159,12 +192,10 @@ class GameTurboPrefs(context: Context) {
         get() = prefs.getInt("custom_b", 255)
         set(value) = prefs.edit().putInt("custom_b", value.coerceIn(0, 255)).apply()
 
-    // Performance mode toggle (Balanced / Performance / Wild Boost)
     var performanceMode: Int
-        get() = prefs.getInt("perf_mode", 1) // 0=Balanced, 1=Performance, 2=Turbo
+        get() = prefs.getInt("perf_mode", 1)
         set(value) = prefs.edit().putInt("perf_mode", value.coerceIn(0, 2)).apply()
 
-    // Floating HUD & Timer
     var fpsHudEnabled: Boolean
         get() = prefs.getBoolean("fps_hud_enabled", true)
         set(value) = prefs.edit().putBoolean("fps_hud_enabled", value).apply()
@@ -185,29 +216,27 @@ class GameTurboPrefs(context: Context) {
         get() = prefs.getBoolean("hud_ping", true)
         set(value) = prefs.edit().putBoolean("hud_ping", value).apply()
 
-    // Optimization Toggles
     var autoDndOnLaunch: Boolean
         get() = prefs.getBoolean("auto_dnd", false)
         set(value) = prefs.edit().putBoolean("auto_dnd", value).apply()
 
-    // Voice Changer Settings
+    // Anime Voice Changer Settings
     var voicePreset: Int
-        get() = prefs.getInt("voice_preset", VoicePreset.GIRL.id)
-        set(value) = prefs.edit().putInt("voice_preset", value).apply()
+        get() = prefs.getInt("voice_preset_v3", VoicePreset.GOKU.id)
+        set(value) = prefs.edit().putInt("voice_preset_v3", value).apply()
 
     var voicePitchFine: Int
-        get() = prefs.getInt("voice_pitch_fine", 0) // -40 to +40 %
-        set(value) = prefs.edit().putInt("voice_pitch_fine", value.coerceIn(-40, 40)).apply()
+        get() = prefs.getInt("voice_pitch_fine", 0)
+        set(value) = prefs.edit().putInt("voice_pitch_fine", value.coerceIn(-35, 35)).apply()
 
     var voiceEchoFine: Int
-        get() = prefs.getInt("voice_echo_fine", 0) // 0 to 55 %
-        set(value) = prefs.edit().putInt("voice_echo_fine", value.coerceIn(0, 55)).apply()
+        get() = prefs.getInt("voice_echo_fine_v3", 0) // defaults strictly to 0% (crystal clear!)
+        set(value) = prefs.edit().putInt("voice_echo_fine_v3", value.coerceIn(0, 45)).apply()
 
     var noiseGateEnabled: Boolean
         get() = prefs.getBoolean("noise_gate", true)
         set(value) = prefs.edit().putBoolean("noise_gate", value).apply()
 
-    // Pinned Games
     var pinnedPackages: Set<String>
         get() = prefs.getStringSet("pinned_games", emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet("pinned_games", value).apply()
@@ -242,7 +271,6 @@ class GameTurboPrefs(context: Context) {
         if (!colorEnabled) return Color.TRANSPARENT
         val preset = ColorPreset.fromId(colorPreset)
         if (preset == ColorPreset.OFF || shadowLift <= 0) return Color.TRANSPARENT
-        // Combined tint + lift kept safely below ~30% opacity to avoid Android 12+ touch blocking
         val maxLift = (30 - colorIntensity).coerceIn(0, 18)
         val alphaPct = shadowLift.coerceAtMost(maxLift)
         val alpha = (alphaPct * 255 / 100).coerceIn(0, 46)

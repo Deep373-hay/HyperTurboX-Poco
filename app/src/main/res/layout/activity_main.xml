@@ -1,10 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/bg_deep"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
+
+    <!-- Full-screen cosmic aurora blur layer for genuine transparent glassmorphism -->
+    <com.poco.gameturbo.GlassAmbientView
+        android:id="@+id/glassAmbientBg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/mainContentRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:orientation="vertical"
+        android:paddingTop="32dp">
 
     <!-- Top Brand Header -->
     <LinearLayout
@@ -13,7 +25,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="18dp"
-        android:paddingTop="14dp"
+        android:paddingTop="12dp"
         android:paddingBottom="10dp">
 
         <ImageView
@@ -936,9 +948,9 @@
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_banner_amber"
                     android:padding="12dp"
-                    android:text="⚠ অ্যান্ড্রয়েড সিকিউরিটি নিয়ম: রুট (Root) ছাড়া কোনো থার্ড-পার্টি অ্যাপ সরাসরি গেমের (CODM/BGMI/Free Fire) লাইভ মাইক চ্যাটে ভয়েস ইনজেক্ট করতে পারে না। তবে এখানে 24kHz স্টুডিও DSP ইঞ্জিনে ১৪টি ভয়েস (লাইভ প্লে-সুইচ!), হেডফোনে Live Monitor ও WAV Save/Share করতে পারবেন।"
+                    android:text="⚠ সততা নোট: রুট ছাড়া রিয়েল-টাইম AI RVC ভয়েস ক্লোনিং (অরিজিনাল ভয়েস অ্যাক্টরের ১০০% কপি) ৫ MB অফলাইন APK-তে সম্ভব নয় (ওটা বড় নিউরাল GPU মডেলের কাজ)। তবে এখানে Studio Biquad EQ + Compressor + Hardware AEC দিয়ে Goku, Naruto, Sung Jinwoo, Madara, Itachi, Alya ও Hinata স্টাইলের ৮টি ক্লিয়ার, ZERO-ইকো প্রোফাইল দেওয়া হয়েছে যাতে হিন্দি/বাংলা একদম পরিষ্কার শোনায়।"
                     android:textColor="@color/neon_amber"
-                    android:textSize="11sp" />
+                    android:textSize="10.5sp" />
 
                 <!-- Voice Studio Card -->
                 <LinearLayout
@@ -952,7 +964,7 @@
                         style="@style/SectionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🎙 Voice Changer Studio v2 (14 Presets)" />
+                        android:text="🎙 Anime Vocal Studio v3 (Hindi-Clear)" />
 
                     <!-- Live Level Meter -->
                     <ProgressBar
@@ -1368,14 +1380,20 @@
         </ScrollView>
     </FrameLayout>
 
-    <!-- Bottom Navigation -->
+    <!-- Floating Detached Frosted-Glass Dock -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="68dp"
-        android:background="@color/bg_card"
-        app:itemIconTint="@color/neon_cyan"
-        app:itemTextColor="@color/text_primary"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_glass_nav"
+        android:elevation="0dp"
+        app:itemActiveIndicatorStyle="@null"
+        app:itemIconTint="@color/glass_nav_item"
+        app:itemTextColor="@color/glass_nav_item"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
-</LinearLayout>
+    </LinearLayout>
+</FrameLayout>

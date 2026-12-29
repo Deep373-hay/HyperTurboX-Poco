@@ -69,15 +69,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.mainContentRoot) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         prefs = GameTurboPrefs(this)
         monitor = SystemMonitor(this)
         voiceEngine = VoiceChangerEngine(this)
 
         val deviceName = "${Build.MANUFACTURER.uppercase()} ${Build.MODEL}"
-        binding.tvDeviceSubtitle.text = "$deviceName • HYPEROS PERSONAL EDITION"
+        binding.tvDeviceSubtitle.text = "$deviceName • LIQUID GLASS EDITION"
 
         setupBottomNav()
         setupGamesTab()
@@ -129,11 +136,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNav() {
         binding.bottomNav.setOnItemSelectedListener { item ->
-            binding.tabGames.visibility = if (item.itemId == R.id.nav_games) View.VISIBLE else View.GONE
-            binding.tabCrosshair.visibility = if (item.itemId == R.id.nav_crosshair) View.VISIBLE else View.GONE
-            binding.tabColor.visibility = if (item.itemId == R.id.nav_color) View.VISIBLE else View.GONE
-            binding.tabVoice.visibility = if (item.itemId == R.id.nav_voice) View.VISIBLE else View.GONE
-            binding.tabSetup.visibility = if (item.itemId == R.id.nav_setup) View.VISIBLE else View.GONE
+            val target: View = when (item.itemId) {
+                R.id.nav_crosshair -> binding.tabCrosshair
+                R.id.nav_color -> binding.tabColor
+                R.id.nav_voice -> binding.tabVoice
+                R.id.nav_setup -> binding.tabSetup
+                else -> binding.tabGames
+            }
+            val tabs = listOf(
+                binding.tabGames,
+                binding.tabCrosshair,
+                binding.tabColor,
+                binding.tabVoice,
+                binding.tabSetup
+            )
+            for (t in tabs) {
+                if (t === target) {
+                    if (t.visibility != View.VISIBLE) {
+                        t.alpha = 0f
+                        t.translationY = dp(10).toFloat()
+                        t.visibility = View.VISIBLE
+                        t.animate().alpha(1f).translationY(0f).setDuration(190L).start()
+                    }
+                } else {
+                    t.visibility = View.GONE
+                }
+            }
             if (item.itemId == R.id.nav_setup) {
                 refreshPermissionsChecklist()
             }
@@ -705,18 +733,20 @@ class MainActivity : AppCompatActivity() {
             prefs.noiseGateEnabled = checked
         }
 
-        binding.seekVoicePitch.progress = prefs.voicePitchFine + 40
+        binding.seekVoicePitch.max = 70
+        binding.seekVoicePitch.progress = (prefs.voicePitchFine + 35).coerceIn(0, 70)
         binding.tvVoicePitchFine.text = "Pitch Fine-Tune: ${prefs.voicePitchFine}%"
         binding.seekVoicePitch.setOnSeekBarChangeListener(simpleSeek { p ->
-            prefs.voicePitchFine = p - 40
+            prefs.voicePitchFine = p - 35
             binding.tvVoicePitchFine.text = "Pitch Fine-Tune: ${prefs.voicePitchFine}%"
         })
 
-        binding.seekVoiceEcho.progress = prefs.voiceEchoFine
-        binding.tvVoiceEchoFine.text = "Extra Echo: ${prefs.voiceEchoFine}%"
+        binding.seekVoiceEcho.max = 45
+        binding.seekVoiceEcho.progress = prefs.voiceEchoFine.coerceIn(0, 45)
+        binding.tvVoiceEchoFine.text = "Optional Echo (0% = Clear): ${prefs.voiceEchoFine}%"
         binding.seekVoiceEcho.setOnSeekBarChangeListener(simpleSeek { p ->
             prefs.voiceEchoFine = p
-            binding.tvVoiceEchoFine.text = "Extra Echo: ${prefs.voiceEchoFine}%"
+            binding.tvVoiceEchoFine.text = "Optional Echo (0% = Clear): ${prefs.voiceEchoFine}%"
         })
 
         binding.btnVoiceRecord.setOnClickListener {
@@ -847,15 +877,15 @@ class MainActivity : AppCompatActivity() {
         val container = binding.voicePresetsContainer
         container.removeAllViews()
         val presets = VoicePreset.entries
-        for (rowIdx in presets.indices step 3) {
+        for (rowIdx in presets.indices step 2) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(6) }
+                ).apply { bottomMargin = dp(8) }
             }
-            for (col in 0..2) {
+            for (col in 0..1) {
                 val i = rowIdx + col
                 if (i >= presets.size) {
                     row.addView(View(this).apply {
@@ -864,42 +894,69 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
                 val preset = presets[i]
+                val accent = Color.parseColor(preset.accentHex)
                 val selected = prefs.voicePreset == preset.id
                 val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(6), dp(7), dp(6), dp(7))
-                    background = getDrawable(if (selected) R.drawable.bg_tile_selected else R.drawable.bg_tile)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-                        marginEnd = if (col < 2) dp(6) else 0
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(
+                            if (selected) Color.argb(66, Color.red(accent), Color.green(accent), Color.blue(accent))
+                            else Color.argb(26, 255, 255, 255)
+                        )
+                        setStroke(
+                            if (selected) dp(2) else dp(1),
+                            if (selected) accent else Color.argb(56, 255, 255, 255)
+                        )
                     }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = if (col == 0) dp(8) else 0
+                    }
+
+                    // Glowing character tag badge
                     addView(TextView(context).apply {
-                        text = preset.badge
-                        textSize = 9.5f
-                        setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(getColor(if (selected) R.color.neon_amber else R.color.neon_cyan))
-                    })
-                    addView(TextView(context).apply {
-                        text = preset.label
-                        textSize = 11f
+                        text = preset.tag
+                        textSize = 10f
                         gravity = Gravity.CENTER
                         setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(getColor(if (selected) R.color.neon_purple else R.color.text_primary))
+                        setTextColor(accent)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(12).toFloat()
+                            setColor(Color.argb(46, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                            setStroke(dp(1), Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                            marginEnd = dp(10)
+                        }
                     })
-                    addView(TextView(context).apply {
-                        text = preset.subtitle
-                        textSize = 8.5f
-                        maxLines = 1
-                        gravity = Gravity.CENTER
-                        setTextColor(getColor(R.color.text_secondary))
+
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        addView(TextView(context).apply {
+                            text = preset.label
+                            textSize = 13f
+                            maxLines = 1
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                            setTextColor(Color.WHITE)
+                        })
+                        addView(TextView(context).apply {
+                            text = preset.subtitle
+                            textSize = 9.5f
+                            maxLines = 1
+                            setTextColor(Color.argb(200, 226, 232, 240))
+                        })
                     })
+
                     setOnClickListener {
                         prefs.voicePreset = preset.id
                         renderVoicePresets()
                         binding.tvVoiceStatus.text = if (voiceEngine.isPlaying || voiceEngine.isMonitoring) {
                             "লাইভ সুইচড: ${preset.label} (${preset.subtitle})"
                         } else {
-                            "সিলেক্টেড: ${preset.label} — Play FX চেপে শুনুন!"
+                            "সিলেক্টেড: ${preset.label} — Record / Play FX চেপে শুনুন!"
                         }
                     }
                 }

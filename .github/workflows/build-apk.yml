@@ -40,25 +40,25 @@ jobs:
         run: gradle assembleRelease
       - name: Rename and Verify APK Signature
         run: |
-          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.2.1.apk
+          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.3.0.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.2.1.apk
+          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.3.0.apk
       - name: Clean up Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/hyperturbo-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-v1.2.1-apk
-          path: HyperTurboX-v1.2.1.apk
-      - name: Publish APK to GitHub Release v1.2.1
+          name: HyperTurboX-v1.3.0-apk
+          path: HyperTurboX-v1.3.0.apk
+      - name: Publish APK to GitHub Release v1.3.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.2.1 >/dev/null 2>&1; then
-            gh release upload v1.2.1 HyperTurboX-v1.2.1.apk --clobber
+          if gh release view v1.3.0 >/dev/null 2>&1; then
+            gh release upload v1.3.0 HyperTurboX-v1.3.0.apk --clobber
           else
-            gh release create v1.2.1 HyperTurboX-v1.2.1.apk \
-              --title "HyperTurbo X v1.2.1 — Crystal-Clear Zero-Echo Voice + Auto-Updater" \
-              --notes "1) Removed unwanted echo/chorus/comb reverb from all normal voice presets and tightened the granular pitch shifter window (~19ms) so voices sound sharp and crystal-clear with ZERO double-voice slapback echo. 2) Enabled Poco X7 Pro hardware AcousticEchoCanceler & NoiseSuppressor via VOICE_COMMUNICATION mic routing. 3) Signed with the same permanent Release keystore as v1.2.0, so v1.2.0 users get the in-app auto-update popup automatically!"
+            gh release create v1.3.0 HyperTurboX-v1.3.0.apk \
+              --title "HyperTurbo X v1.3.0 — Liquid Glass UI + Anime Vocal Studio v3" \
+              --notes "1) Complete Liquid Glassmorphism redesign: cosmic blurred aurora background (Android 12+ hardware RenderEffect blur), frosted translucent glass cards with specular rims, detached floating glass bottom dock, smoother tab transitions, and translucent liquid-glass Game Turbo overlay. 2) Replaced all 14 old voices with 8 zero-echo Anime-style Hindi vocal profiles (Original, Goku, Naruto, Sung Jinwoo, Madara, Itachi, Alya, Hinata) powered by Studio DSP v3 (85Hz HPF, 3-band parametric Biquad EQ, broadcast compressor, ~18ms crisp pitch shift, hardware AEC+NS). 3) Signed with the same permanent keystore — existing v1.2.0/v1.2.1 users get the in-app auto-update popup automatically!"
           fi

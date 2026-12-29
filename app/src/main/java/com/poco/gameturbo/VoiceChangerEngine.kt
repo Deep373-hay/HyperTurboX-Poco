@@ -23,24 +23,27 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Voice Changer DSP Engine v2 (24kHz clean studio quality, pure Kotlin):
- * - Dual-Tap Circular Granular Pitch Shifter (180-deg phase offset Hann crossfade!)
- *   eliminates clicks & buzzing in BOTH recorded playback AND live headphone monitor.
- * - Per-preset Bass / Treble presence EQ so Girl/Woman sound bright & smooth and Man/Monster sound deep & warm.
- * - Noise Gate + Soft tanh limiter + Multi-FX (Ring Mod, Comb Resonator, Chorus, Tremolo, Bandpass Radio, Megaphone, Dual-Tap Echo).
- * - Share transformed WAV directly to WhatsApp/Telegram/Discord.
+ * Anime Vocal Sculptor DSP Engine v3 (24kHz, ZERO echo by default):
+ * - Hardware AcousticEchoCanceler + NoiseSuppressor (VOICE_COMMUNICATION source)
+ * - 85Hz High-Pass Biquad (kills mic rumble & breath pops)
+ * - Tight ~18ms Dual-Tap Circular Granular Pitch Shifter (no double-voice slapback!)
+ * - 3-Band Studio Parametric Biquad EQ (Low Shelf + Mid Presence Peak + High Shelf)
+ *   keeping Hindi/Bengali consonants crystal clear on every character!
+ * - Smooth Vocal Compressor + Soft tanh Limiter
  */
 class VoiceChangerEngine(private val context: Context) {
 
     companion object {
         const val SAMPLE_RATE = 24000
         private const val MAX_RECORD_SECONDS = 20
-        private const val PITCH_BUF_SIZE = 1024 // tight ~42ms buffer (~19ms window = ZERO slapback echo!)
+        private const val PITCH_BUF_SIZE = 1024
     }
 
     private var recordThread: Thread? = null
@@ -55,36 +58,104 @@ class VoiceChangerEngine(private val context: Context) {
 
     fun hasRecording(): Boolean = recordedPcm.isNotEmpty()
 
-    /**
-     * Stateful DSP pipeline used identically for BOTH live streaming and offline WAV rendering.
-     */
+    private class Biquad {
+        private var b0 = 1.0
+        private var b1 = 0.0
+        private var b2 = 0.0
+        private var a1 = 0.0
+        private var a2 = 0.0
+        private var x1 = 0.0
+        private var x2 = 0.0
+        private var y1 = 0.0
+        private var y2 = 0.0
+
+        fun configureHighPass(freqHz: Double, q: Double = 0.707) {
+            val w0 = 2.0 * PI * freqHz / SAMPLE_RATE
+            val alpha = sin(w0) / (2.0 * q)
+            val cosW = cos(w0)
+            val a0 = 1.0 + alpha
+            b0 = ((1.0 + cosW) / 2.0) / a0
+            b1 = (-(1.0 + cosW)) / a0
+            b2 = ((1.0 + cosW) / 2.0) / a0
+            a1 = (-2.0 * cosW) / a0
+            a2 = (1.0 - alpha) / a0
+        }
+
+        fun configureLowShelf(freqHz: Double, gainDb: Double) {
+            val a = 10.0.pow(gainDb / 40.0)
+            val w0 = 2.0 * PI * freqHz / SAMPLE_RATE
+            val cosW = cos(w0)
+            val alpha = sin(w0) / 2.0 * sqrt(2.0)
+            val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
+            val a0 = (a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha
+            b0 = a * ((a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha) / a0
+            b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW) / a0
+            b2 = a * ((a + 1.0) - (a - 1.0) * cosW - twoSqrtAAlpha) / a0
+            a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW) / a0
+            a2 = ((a + 1.0) + (a - 1.0) * cosW - twoSqrtAAlpha) / a0
+        }
+
+        fun configurePeak(freqHz: Double, gainDb: Double, q: Double = 1.35) {
+            val a = 10.0.pow(gainDb / 40.0)
+            val w0 = 2.0 * PI * freqHz / SAMPLE_RATE
+            val cosW = cos(w0)
+            val alpha = sin(w0) / (2.0 * q)
+            val a0 = 1.0 + alpha / a
+            b0 = (1.0 + alpha * a) / a0
+            b1 = (-2.0 * cosW) / a0
+            b2 = (1.0 - alpha * a) / a0
+            a1 = (-2.0 * cosW) / a0
+            a2 = (1.0 - alpha / a) / a0
+        }
+
+        fun configureHighShelf(freqHz: Double, gainDb: Double) {
+            val a = 10.0.pow(gainDb / 40.0)
+            val w0 = 2.0 * PI * freqHz / SAMPLE_RATE
+            val cosW = cos(w0)
+            val alpha = sin(w0) / 2.0 * sqrt(2.0)
+            val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
+            val a0 = (a + 1.0) - (a - 1.0) * cosW + twoSqrtAAlpha
+            b0 = a * ((a + 1.0) + (a - 1.0) * cosW + twoSqrtAAlpha) / a0
+            b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW) / a0
+            b2 = a * ((a + 1.0) + (a - 1.0) * cosW - twoSqrtAAlpha) / a0
+            a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW) / a0
+            a2 = ((a + 1.0) - (a - 1.0) * cosW - twoSqrtAAlpha) / a0
+        }
+
+        fun process(x: Float): Float {
+            val xd = x.toDouble()
+            val y = b0 * xd + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = xd
+            y2 = y1; y1 = y
+            return y.toFloat()
+        }
+    }
+
     private class VoiceDspPipeline {
         private val pitchRing = FloatArray(PITCH_BUF_SIZE)
         private var writeIdx = 0
         private var grainPhase = 0.0
 
-        private val echoLen = (SAMPLE_RATE * 0.16f).toInt()
+        private val hpf = Biquad().apply { configureHighPass(85.0) }
+        private val lowShelf = Biquad()
+        private val midPeak = Biquad()
+        private val highShelf = Biquad()
+        private var lastPresetId = -1
+
+        private val echoLen = (SAMPLE_RATE * 0.14f).toInt()
         private val echoBuf = FloatArray(echoLen)
         private var echoIdx = 0
 
-        private val combLen = (SAMPLE_RATE * 0.008f).toInt() // crisp robotic metallic delay
-        private val combBuf = FloatArray(combLen)
-        private var combIdx = 0
-
-        private val chorusLen = (SAMPLE_RATE * 0.020f).toInt()
-        private val chorusBuf = FloatArray(chorusLen)
-        private var chorusIdx = 0
-
-        private var ringPhase = 0.0
-        private var wobblePhase = 0.0
-        private var tremPhase = 0.0
-        private var chorusLfoPhase = 0.0
-
-        private var lpBass = 0f
-        private var lpBand = 0f
-        private var hpBand = 0f
-        private var hpTreble = 0f
         private var gateEnv = 0f
+        private var compEnv = 0f
+
+        private fun ensureEqForPreset(preset: VoicePreset) {
+            if (lastPresetId == preset.id) return
+            lastPresetId = preset.id
+            lowShelf.configureLowShelf(180.0, preset.lowGainDb.toDouble())
+            midPeak.configurePeak(preset.midFreqHz.toDouble(), preset.midGainDb.toDouble(), 1.35)
+            highShelf.configureHighShelf(4800.0, preset.highGainDb.toDouble())
+        }
 
         fun processSample(
             inputSample: Float,
@@ -93,130 +164,67 @@ class VoiceChangerEngine(private val context: Context) {
             echoFinePercent: Int,
             noiseGate: Boolean
         ): Float {
-            // Optional smooth noise gate to suppress background fan/room hiss
-            var s = inputSample
+            ensureEqForPreset(preset)
+
+            // 1. Clean high-pass filter removes breath thumps & mic rumble
+            var s = hpf.process(inputSample)
+
+            // 2. Smooth Noise Gate removes room fan hiss
             if (noiseGate) {
                 val lvl = abs(s)
                 gateEnv = if (lvl > gateEnv) gateEnv * 0.85f + lvl * 0.15f else gateEnv * 0.994f + lvl * 0.006f
-                if (gateEnv < 0.014f) {
-                    s *= (gateEnv / 0.014f).coerceIn(0f, 1f)
+                if (gateEnv < 0.015f) {
+                    s *= (gateEnv / 0.015f).coerceIn(0f, 1f)
                 }
             }
 
-            // Write dry signal into circular delay buffer
+            // 3. Tight ~18ms Dual-Tap Circular Granular Pitch Shifter (ZERO double-voice echo)
             pitchRing[writeIdx] = s
-
-            // Pitch modulation (Alien/Cartoon wobble)
-            var pitch = (preset.pitchFactor * (1f + pitchFinePercent / 100f)).coerceIn(0.45f, 2.25f)
-            if (preset.wobbleHz > 0f) {
-                pitch = (pitch * (1.0 + 0.11 * sin(wobblePhase))).toFloat().coerceIn(0.45f, 2.3f)
-                wobblePhase += 2.0 * PI * preset.wobbleHz / SAMPLE_RATE
-            }
-
-            // Tight dual-tap circular granular pitch shifter (~19ms window = crystal-clear, zero double-voice echo)
-            val slope = 1.0 - pitch
-            val windowSamples = 460.0
-
-            if (abs(pitch - 1.0f) > 0.02f) {
+            val pitch = (preset.pitchFactor * (1f + pitchFinePercent / 100f)).coerceIn(0.55f, 1.95f)
+            if (abs(pitch - 1.0f) > 0.015f) {
+                val windowSamples = 420.0 // ~17.5ms ultra-clean vocal window
+                val slope = 1.0 - pitch
                 grainPhase += (slope / windowSamples)
-                grainPhase -= kotlin.math.floor(grainPhase)
+                grainPhase -= floor(grainPhase)
 
                 val p0 = grainPhase
                 val p1 = (grainPhase + 0.5) % 1.0
 
-                val delay0 = 8.0 + p0 * windowSamples
-                val delay1 = 8.0 + p1 * windowSamples
+                val s0 = readCircular(6.0 + p0 * windowSamples)
+                val s1 = readCircular(6.0 + p1 * windowSamples)
 
-                val s0 = readCircular(delay0)
-                val s1 = readCircular(delay1)
-
-                // Raised-cosine complementary weights (sum == 1.0 always, smooth!)
                 val w0 = (0.5 - 0.5 * cos(2.0 * PI * p0)).toFloat()
-                val w1 = 1.0f - w0
-                s = s0 * w0 + s1 * w1
+                s = s0 * w0 + s1 * (1f - w0)
             }
-
             writeIdx = (writeIdx + 1) % PITCH_BUF_SIZE
 
-            // Tone shaping EQ (separates Girl/Anime sparkle from Man/Monster warmth!)
-            lpBass += 0.045f * (s - lpBass) // ~170 Hz low-pass for chest bass
-            if (preset.bassGain != 0f) {
-                s += lpBass * preset.bassGain
-            }
-            hpTreble += 0.24f * (s - hpTreble)
-            val highs = s - hpTreble
-            if (preset.trebleGain != 0f) {
-                s += highs * preset.trebleGain
+            // 4. Studio 3-band parametric vocal EQ (character sculpting + razor-sharp Hindi clarity)
+            s = lowShelf.process(s)
+            s = midPeak.process(s)
+            s = highShelf.process(s)
+
+            // 5. Subtle character grit (Goku/Naruto/Madara edge, clean harmonic warmth)
+            if (preset.gritDrive > 0f) {
+                val driven = tanh((s * (1.0 + preset.gritDrive * 2.2)).toDouble()).toFloat()
+                s = s * (1f - preset.gritDrive) + driven * preset.gritDrive
             }
 
-            // Walkie-Talkie Bandpass (CODM tactical comms) or Megaphone nasal boost
-            if (preset.radioFilter) {
-                lpBand += 0.42f * (s - lpBand)
-                val bp = lpBand - hpBand
-                hpBand += 0.09f * (lpBand - hpBand)
-                s = bp * 1.95f
-            } else if (preset.megaphoneFilter) {
-                lpBand += 0.52f * (s - lpBand)
-                val nasal = lpBand - hpBand
-                hpBand += 0.14f * (lpBand - hpBand)
-                s = (nasal * 2.4f) + s * 0.25f
+            // 6. Broadcast Vocal Compressor (even, loud, crisp anime voice presence)
+            val envIn = abs(s)
+            compEnv = if (envIn > compEnv) compEnv * 0.90f + envIn * 0.10f else compEnv * 0.995f + envIn * 0.005f
+            val threshold = 0.22f
+            if (compEnv > threshold) {
+                val over = compEnv - threshold
+                val target = threshold + over / preset.compRatio
+                s *= (target / compEnv).coerceIn(0.35f, 1.0f)
             }
 
-            // Robotic comb resonator
-            if (preset.combMix > 0f) {
-                val c = combBuf[combIdx]
-                combBuf[combIdx] = s + c * 0.58f
-                combIdx = (combIdx + 1) % combLen
-                s = s * (1f - preset.combMix * 0.5f) + c * preset.combMix
-            }
-
-            // Ring Modulation (Robot / Monster / Alien / Synth)
-            if (preset.ringModHz > 0f) {
-                val mod = sin(ringPhase).toFloat()
-                val blend = if (preset.id == VoicePreset.ROBOT.id) 0.72f else 0.42f
-                s = s * (1f - blend) + (s * mod) * blend
-                ringPhase += 2.0 * PI * preset.ringModHz / SAMPLE_RATE
-            }
-
-            // Subtle Chorus / Detune thickness (Anime / Synth / Alien)
-            if (preset.chorusMix > 0f) {
-                chorusBuf[chorusIdx] = s
-                val lfo = (0.5 + 0.5 * sin(chorusLfoPhase)) * (chorusLen - 4) + 2.0
-                val readPos = (chorusIdx - lfo + chorusLen) % chorusLen
-                val i0 = readPos.toInt().coerceIn(0, chorusLen - 1)
-                val i1 = (i0 + 1) % chorusLen
-                val frac = (readPos - i0).toFloat()
-                val ch = chorusBuf[i0] * (1f - frac) + chorusBuf[i1] * frac
-                s = s * (1f - preset.chorusMix * 0.4f) + ch * preset.chorusMix
-                chorusIdx = (chorusIdx + 1) % chorusLen
-                chorusLfoPhase += 2.0 * PI * 1.8 / SAMPLE_RATE
-            }
-
-            // Ghost Tremolo
-            if (preset.tremoloHz > 0f) {
-                val trem = (0.68 + 0.32 * sin(tremPhase)).toFloat()
-                s *= trem
-                tremPhase += 2.0 * PI * preset.tremoloHz / SAMPLE_RATE
-            }
-
-            // Mild Bitcrush (robotic digital texture)
-            if (preset.bitcrushSteps > 0) {
-                val steps = preset.bitcrushSteps.toFloat()
-                s = kotlin.math.round(s * steps) / steps
-            }
-
-            // Warm overdrive saturation
-            if (preset.overdrive > 0f) {
-                val gain = 1.0 + preset.overdrive * 2.8
-                s = tanh((s * gain).toDouble()).toFloat()
-            }
-
-            // Feedback Echo / Reverb
-            val echoMix = (preset.echoMix + echoFinePercent / 100f).coerceIn(0f, 0.72f)
+            // 7. Optional user-controlled echo (STRICTLY 0% by default = crystal clear!)
+            val echoMix = (echoFinePercent / 100f).coerceIn(0f, 0.45f)
             if (echoMix > 0.01f) {
                 val d = echoBuf[echoIdx]
                 val outMixed = s + d * echoMix
-                echoBuf[echoIdx] = (s + d * preset.echoFeedback).coerceIn(-0.98f, 0.98f)
+                echoBuf[echoIdx] = (s + d * 0.28f).coerceIn(-0.98f, 0.98f)
                 echoIdx = (echoIdx + 1) % echoLen
                 s = outMixed
             } else {
@@ -224,8 +232,8 @@ class VoiceChangerEngine(private val context: Context) {
                 echoIdx = (echoIdx + 1) % echoLen
             }
 
-            // Smooth final limiter (no ugly digital clipping!)
-            return tanh((s * 1.15).toDouble()).toFloat()
+            // 8. Final gain makeup + soft limiter (loud & crystal clear, never clips!)
+            return tanh((s * preset.outputGain).toDouble()).toFloat()
         }
 
         private fun readCircular(delaySamples: Double): Float {
@@ -307,8 +315,7 @@ class VoiceChangerEngine(private val context: Context) {
                 try {
                     recorder?.stop()
                     recorder?.release()
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
             }
         }.apply {
             isDaemon = true
@@ -334,8 +341,7 @@ class VoiceChangerEngine(private val context: Context) {
                 )
                 if (r.state == AudioRecord.STATE_INITIALIZED) return r
                 r.release()
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
         return null
     }
@@ -347,14 +353,12 @@ class VoiceChangerEngine(private val context: Context) {
             if (AcousticEchoCanceler.isAvailable()) {
                 aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         try {
             if (NoiseSuppressor.isAvailable()) {
                 ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         return Pair(aec, ns)
     }
 
@@ -362,9 +366,6 @@ class VoiceChangerEngine(private val context: Context) {
         isRecording = false
     }
 
-    /**
-     * Plays back recorded audio with REAL-TIME preset switching as the user taps different voices!
-     */
     fun playTransformedLive(
         presetProvider: () -> VoicePreset,
         pitchFineProvider: () -> Int,
@@ -419,12 +420,10 @@ class VoiceChangerEngine(private val context: Context) {
                     val pitchFine = pitchFineProvider()
                     val echoFine = echoFineProvider()
                     val gate = noiseGateProvider()
-
                     val len = (raw.size - offset).coerceAtMost(chunk)
                     var sumSq = 0.0
                     for (i in 0 until len) {
-                        val dry = raw[offset + i] / 32768f
-                        val wet = dsp.processSample(dry, preset, pitchFine, echoFine, gate)
+                        val wet = dsp.processSample(raw[offset + i] / 32768f, preset, pitchFine, echoFine, gate)
                         val sample = (wet * 31500f).toInt().coerceIn(-32768, 32767).toShort()
                         outBuf[i] = sample
                         sumSq += (sample * sample).toDouble()
@@ -441,8 +440,7 @@ class VoiceChangerEngine(private val context: Context) {
                 try {
                     track?.stop()
                     track?.release()
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
                 onDone()
             }
         }.apply {
@@ -528,8 +526,7 @@ class VoiceChangerEngine(private val context: Context) {
                         val gate = noiseGateProvider()
                         var sumSq = 0.0
                         for (i in 0 until read) {
-                            val dry = inBuf[i] / 32768f
-                            val wet = dsp.processSample(dry, preset, pitchFine, echoFine, gate)
+                            val wet = dsp.processSample(inBuf[i] / 32768f, preset, pitchFine, echoFine, gate)
                             val sample = (wet * 31500f).toInt().coerceIn(-32768, 32767).toShort()
                             outBuf[i] = sample
                             sumSq += (sample * sample).toDouble()
@@ -550,13 +547,11 @@ class VoiceChangerEngine(private val context: Context) {
                 try {
                     recorder?.stop()
                     recorder?.release()
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
                 try {
                     track?.stop()
                     track?.release()
-                } catch (_: Exception) {
-                }
+                } catch (_: Exception) {}
             }
         }.apply {
             isDaemon = true

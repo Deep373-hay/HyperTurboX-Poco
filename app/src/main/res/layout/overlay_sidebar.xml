@@ -632,7 +632,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="VOICE CHANGER (14)"
+                android:text="ANIME VOICES (8)"
                 android:textColor="#FFD52E"
                 android:textSize="13sp"
                 android:textStyle="bold" />

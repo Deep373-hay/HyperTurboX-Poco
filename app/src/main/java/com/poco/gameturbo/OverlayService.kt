@@ -757,46 +757,52 @@ class OverlayService : Service() {
         val grid = root.findViewById<LinearLayout>(R.id.ovVoiceGrid)
         grid.removeAllViews()
         val presets = VoicePreset.entries
-        for (rowIdx in presets.indices step 3) {
+        for (rowIdx in presets.indices step 2) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(5) }
+                ).apply { bottomMargin = dp(6) }
             }
-            for (col in 0..2) {
+            for (col in 0..1) {
                 val i = rowIdx + col
                 if (i >= presets.size) {
                     row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
                     continue
                 }
                 val p = presets[i]
+                val accent = Color.parseColor(p.accentHex)
                 val selected = prefs.voicePreset == p.id
                 val chip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setPadding(dp(4), dp(7), dp(4), dp(7))
-                    background = getDrawable(if (selected) R.drawable.bg_gt_chip_active else R.drawable.bg_gt_chip)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-                        marginEnd = if (col < 2) dp(5) else 0
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(if (selected) Color.argb(68, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(26, 255, 255, 255))
+                        setStroke(dp(1), if (selected) accent else Color.argb(46, 255, 255, 255))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                        marginEnd = if (col == 0) dp(6) else 0
                     }
                     addView(TextView(context).apply {
-                        text = p.badge
+                        text = p.tag
                         textSize = 9.5f
                         setTypeface(null, android.graphics.Typeface.BOLD)
-                        setTextColor(if (selected) Color.parseColor("#FFD52E") else Color.parseColor("#1A84FF"))
+                        setTextColor(accent)
                     })
                     addView(TextView(context).apply {
                         text = p.label
-                        textSize = 10f
+                        textSize = 11.5f
                         maxLines = 1
+                        setTypeface(null, android.graphics.Typeface.BOLD)
                         setTextColor(Color.WHITE)
                     })
                     setOnClickListener {
                         prefs.voicePreset = p.id
                         root.findViewById<TextView>(R.id.tvOvVoiceStatus).text =
-                            "সিলেক্টেড: ${p.label} (${p.subtitle})"
+                            "${p.label} — ${p.subtitle}"
                         renderOverlayVoiceGrid(root)
                     }
                 }

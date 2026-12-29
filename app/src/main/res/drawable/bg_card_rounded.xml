@@ -1,6 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/bg_card" />
-    <corners android:radius="18dp" />
-    <stroke android:width="1dp" android:color="@color/bg_stroke" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Crisp diagonal frosted glass rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#48FFFFFF"
+                android:centerColor="#16FFFFFF"
+                android:endColor="#2800E5FF" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <!-- Ultra-transparent liquid glass body -->
+    <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#24FFFFFF"
+                android:centerColor="#120E1528"
+                android:endColor="#1A090D18" />
+            <corners android:radius="23dp" />
+        </shape>
+    </item>
+</layer-list>
