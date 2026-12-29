@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HyperTurbo X</string>
+    <string name="notif_channel_name">HyperTurbo X Overlay</string>
+    <string name="notif_channel_desc">Floating game sidebar, FPS monitor, crosshair and color filter</string>
+    <string name="notif_title">HyperTurbo X চালু আছে</string>
+    <string name="notif_text">গেম খেলার সময় সাইডবার খুলতে স্ক্রিনের সাইডে ট্যাপ করুন</string>
+</resources>

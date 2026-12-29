@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cyber / Gaming Obsidian Palette -->
+    <color name="bg_deep">#070A10</color>
+    <color name="bg_card">#101622</color>
+    <color name="bg_card_elevated">#161F30</color>
+    <color name="bg_stroke">#22304A</color>
+    <color name="bg_overlay_panel">#E60A0F1A</color>
+
+    <color name="neon_cyan">#00E5FF</color>
+    <color name="neon_cyan_dim">#3300E5FF</color>
+    <color name="neon_green">#00E676</color>
+    <color name="neon_green_dim">#3300E676</color>
+    <color name="neon_red">#FF2E63</color>
+    <color name="neon_red_dim">#33FF2E63</color>
+    <color name="neon_amber">#FFB300</color>
+    <color name="neon_amber_dim">#33FFB300</color>
+    <color name="neon_purple">#B388FF</color>
+
+    <color name="text_primary">#F4F7FC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+
+    <color name="ic_launcher_bg">#0A0F1A</color>
+</resources>
