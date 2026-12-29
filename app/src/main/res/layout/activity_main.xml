@@ -1135,6 +1135,205 @@
                         android:orientation="vertical" />
                 </LinearLayout>
 
+                <!-- AI Zero-Shot Voice Conversion Card (Seed-VC) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_hero"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        style="@style/SectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🤖 AI Voice Conversion (Seed-VC)" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="আসল নিউরাল AI কনভার্সন: আপনার নিজের বা অনুমতিপ্রাপ্ত যেকোনো রেফারেন্স ক্লিপ (সর্বোচ্চ ২৫ সেকেন্ড .wav/.mp3) বেছে নিন, ওপরে '● Record' করে নিচে Convert চাপুন।"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAiPickRef"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:text="📁 Pick Ref Clip"
+                            android:textColor="@color/neon_cyan"
+                            android:textSize="11sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/neon_cyan" />
+                        <TextView
+                            android:id="@+id/tvAiRefName"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="middle"
+                            android:singleLine="true"
+                            android:text="কোনো ক্লিপ সিলেক্ট করা হয়নি"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="V2 Style Mode (ইমোশন/অ্যাকসেন্ট সহ)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAiV2Style"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvAiSteps"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="AI Quality Steps: 20 (বেশি = আরও ক্লিয়ার, একটু সময় বেশি)"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                    <SeekBar
+                        android:id="@+id/seekAiSteps"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="27"
+                        android:progress="12"
+                        android:progressTint="@color/neon_cyan"
+                        android:thumbTint="@color/neon_cyan" />
+
+                    <TextView
+                        android:id="@+id/tvAiPitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="V1 Pitch Shift: 0 semitones"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                    <SeekBar
+                        android:id="@+id/seekAiPitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:max="24"
+                        android:progress="12"
+                        android:progressTint="@color/neon_purple"
+                        android:thumbTint="@color/neon_purple" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Seed-VC Server URL (পাবলিক ZeroGPU বা নিজের Colab/HF URL)"
+                        android:textColor="@color/text_muted"
+                        android:textSize="10sp" />
+                    <EditText
+                        android:id="@+id/etAiServerUrl"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_tile"
+                        android:hint="https://plachta-seed-vc.hf.space"
+                        android:inputType="textUri"
+                        android:paddingHorizontal="12dp"
+                        android:singleLine="true"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAiConvert"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:backgroundTint="@color/neon_cyan"
+                        android:text="✨ AI Convert My Voice"
+                        android:textColor="@color/bg_deep"
+                        android:textStyle="bold"
+                        app:cornerRadius="14dp" />
+
+                    <TextView
+                        android:id="@+id/tvAiStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:text="রেডি — রেকর্ড ও রেফারেন্স ক্লিপ বেছে Start করুন"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAiPlay"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="▶ Play AI"
+                            android:textColor="@color/neon_green"
+                            android:textSize="10.5sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/neon_green" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAiSave"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_marginEnd="4dp"
+                            android:layout_weight="1"
+                            android:text="💾 Save AI"
+                            android:textColor="@color/neon_purple"
+                            android:textSize="10.5sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/neon_purple" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAiShare"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:text="↗ Share"
+                            android:textColor="@color/neon_amber"
+                            android:textSize="10.5sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/neon_amber" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="⚠ শুধুমাত্র আপনার নিজের বা অনুমতিপ্রাপ্ত অডিও ক্লিপ ব্যবহার করুন। এটি ক্লাউড ক্লিপ কনভার্টার (লাইভ গেম মাইক নয়)।"
+                        android:textColor="#AAFFB300"
+                        android:textSize="9.5sp" />
+                </LinearLayout>
+
                 <!-- Soundboard Test Card -->
                 <LinearLayout
                     style="@style/TurboCard"

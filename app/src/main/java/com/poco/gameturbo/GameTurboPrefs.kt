@@ -237,6 +237,23 @@ class GameTurboPrefs(context: Context) {
         get() = prefs.getBoolean("noise_gate", true)
         set(value) = prefs.edit().putBoolean("noise_gate", value).apply()
 
+    // AI Zero-Shot Voice Conversion (Seed-VC)
+    var aiServerUrl: String
+        get() = prefs.getString("ai_server_url", SeedVcClient.DEFAULT_SPACE_URL) ?: SeedVcClient.DEFAULT_SPACE_URL
+        set(value) = prefs.edit().putString("ai_server_url", value.trim()).apply()
+
+    var aiUseV2Style: Boolean
+        get() = prefs.getBoolean("ai_use_v2_style", true)
+        set(value) = prefs.edit().putBoolean("ai_use_v2_style", value).apply()
+
+    var aiSteps: Int
+        get() = prefs.getInt("ai_steps", 20)
+        set(value) = prefs.edit().putInt("ai_steps", value.coerceIn(8, 35)).apply()
+
+    var aiPitchShift: Int
+        get() = prefs.getInt("ai_pitch_shift", 0)
+        set(value) = prefs.edit().putInt("ai_pitch_shift", value.coerceIn(-12, 12)).apply()
+
     var pinnedPackages: Set<String>
         get() = prefs.getStringSet("pinned_games", emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet("pinned_games", value).apply()

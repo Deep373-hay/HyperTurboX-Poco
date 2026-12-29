@@ -38,10 +38,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: GameTurboPrefs
     private lateinit var monitor: SystemMonitor
     private lateinit var voiceEngine: VoiceChangerEngine
+    private lateinit var seedVc: SeedVcClient
     private val handler = Handler(Looper.getMainLooper())
 
     private var pingTick = 0
     private var lastBoostGamePackage: String? = null
+    private var aiRefFile: java.io.File? = null
+
+    private val pickRefAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        binding.tvAiRefName.text = "কপি হচ্ছে..."
+        Thread {
+            val copied = seedVc.copyReferenceAudioToCache(uri)
+            runOnUiThread {
+                if (copied != null) {
+                    aiRefFile = copied.first
+                    binding.tvAiRefName.text = "✅ ${copied.second}"
+                    binding.tvAiStatus.text = "রেফারেন্স ক্লিপ রেডি! এখন ওপরে Record করে Convert চাপুন।"
+                } else {
+                    binding.tvAiRefName.text = "অডিও ফাইল পড়া যায়নি (সর্বোচ্চ ১৫ MB)"
+                }
+            }
+        }.start()
+    }
 
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -82,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         prefs = GameTurboPrefs(this)
         monitor = SystemMonitor(this)
         voiceEngine = VoiceChangerEngine(this)
+        seedVc = SeedVcClient(this)
 
         val deviceName = "${Build.MANUFACTURER.uppercase()} ${Build.MODEL}"
         binding.tvDeviceSubtitle.text = "$deviceName • LIQUID GLASS EDITION"
@@ -131,6 +153,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         voiceEngine.release()
+        seedVc.release()
         super.onDestroy()
     }
 
@@ -840,6 +863,133 @@ class MainActivity : AppCompatActivity() {
         binding.btnVoiceShare.setOnClickListener {
             saveCurrentVoice(shareAfter = true)
         }
+
+        setupAiVoiceSection()
+    }
+
+    private fun setupAiVoiceSection() {
+        binding.etAiServerUrl.setText(prefs.aiServerUrl)
+        binding.switchAiV2Style.isChecked = prefs.aiUseV2Style
+        binding.switchAiV2Style.setOnCheckedChangeListener { _, checked ->
+            prefs.aiUseV2Style = checked
+        }
+
+        binding.seekAiSteps.progress = (prefs.aiSteps - 8).coerceIn(0, 27)
+        binding.tvAiSteps.text = "AI Quality Steps: ${prefs.aiSteps} (বেশি = আরও ক্লিয়ার, একটু সময় বেশি)"
+        binding.seekAiSteps.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.aiSteps = p + 8
+            binding.tvAiSteps.text = "AI Quality Steps: ${prefs.aiSteps} (বেশি = আরও ক্লিয়ার, একটু সময় বেশি)"
+        })
+
+        binding.seekAiPitch.progress = (prefs.aiPitchShift + 12).coerceIn(0, 24)
+        binding.tvAiPitch.text = "V1 Pitch Shift: ${prefs.aiPitchShift} semitones"
+        binding.seekAiPitch.setOnSeekBarChangeListener(simpleSeek { p ->
+            prefs.aiPitchShift = p - 12
+            binding.tvAiPitch.text = "V1 Pitch Shift: ${prefs.aiPitchShift} semitones"
+        })
+
+        binding.btnAiPickRef.setOnClickListener {
+            pickRefAudioLauncher.launch(arrayOf("audio/*"))
+        }
+
+        binding.btnAiConvert.setOnClickListener {
+            if (seedVc.isConverting) {
+                seedVc.cancelConversion()
+                binding.btnAiConvert.text = "✨ AI Convert My Voice"
+                binding.tvAiStatus.text = "বাতিল করা হচ্ছে..."
+                return@setOnClickListener
+            }
+            if (!voiceEngine.hasRecording()) {
+                toast("আগে ওপরে '● Record' চেপে কিছু কথা বলুন!")
+                return@setOnClickListener
+            }
+            val ref = aiRefFile
+            if (ref == null || !ref.exists()) {
+                toast("আগে 'Pick Ref Clip' চেপে একটি রেফারেন্স অডিও সিলেক্ট করুন!")
+                return@setOnClickListener
+            }
+            val serverUrl = binding.etAiServerUrl.text.toString().trim()
+                .ifEmpty { SeedVcClient.DEFAULT_SPACE_URL }
+            prefs.aiServerUrl = serverUrl
+
+            val srcWav = voiceEngine.exportRawWavToCache()
+            if (srcWav == null) {
+                toast("রেকর্ডেড অডিও তৈরি করা যায়নি")
+                return@setOnClickListener
+            }
+
+            voiceEngine.stopAll()
+            seedVc.stopPlayback()
+            binding.btnAiConvert.text = "■ Cancel Conversion"
+            binding.tvAiStatus.text = "AI প্রসেস শুরু হচ্ছে..."
+
+            seedVc.convertAsync(
+                baseUrlRaw = serverUrl,
+                sourceWav = srcWav,
+                referenceFile = ref,
+                useV2Style = prefs.aiUseV2Style,
+                diffusionSteps = prefs.aiSteps,
+                pitchShiftSemitones = prefs.aiPitchShift,
+                onProgress = { msg ->
+                    runOnUiThread { binding.tvAiStatus.text = msg }
+                },
+                onSuccess = { outFile ->
+                    runOnUiThread {
+                        binding.btnAiConvert.text = "✨ AI Convert My Voice"
+                        binding.tvAiStatus.text = "✅ কনভার্সন সফল (${outFile.length() / 1024} KB)! প্লে হচ্ছে..."
+                        seedVc.playLastOutput(
+                            onDone = {
+                                runOnUiThread { binding.tvAiStatus.text = "✅ রেডি! Play / Save / Share করতে পারেন।" }
+                            },
+                            onError = { err ->
+                                runOnUiThread { toast(err) }
+                            }
+                        )
+                    }
+                },
+                onError = { err ->
+                    runOnUiThread {
+                        binding.btnAiConvert.text = "✨ AI Convert My Voice"
+                        binding.tvAiStatus.text = "❌ $err"
+                    }
+                }
+            )
+        }
+
+        binding.btnAiPlay.setOnClickListener {
+            seedVc.playLastOutput(
+                onDone = { runOnUiThread { binding.tvAiStatus.text = "প্লে শেষ — Save বা Share চাপুন!" } },
+                onError = { err -> toast(err) }
+            )
+        }
+
+        binding.btnAiSave.setOnClickListener { saveAiOutput(shareAfter = false) }
+        binding.btnAiShare.setOnClickListener { saveAiOutput(shareAfter = true) }
+    }
+
+    private fun saveAiOutput(shareAfter: Boolean) {
+        val file = seedVc.lastOutputFile
+        if (file == null || !file.exists()) {
+            toast("আগে 'AI Convert My Voice' দিয়ে একটি ক্লিপ তৈরি করুন!")
+            return
+        }
+        Thread {
+            val savedPath = voiceEngine.saveExternalAudioFile(file, "SeedVC")
+            runOnUiThread {
+                if (savedPath != null) {
+                    binding.tvAiStatus.text = "✅ সেভ হয়েছে: $savedPath"
+                    if (shareAfter) {
+                        voiceEngine.buildShareIntent()?.let { share ->
+                            startActivity(Intent.createChooser(share, "Share AI Voice"))
+                        }
+                    } else {
+                        toast("AI ভয়েস ফাইল সেভ হয়েছে!")
+                    }
+                } else {
+                    toast("ফাইল সেভ করা যায়নি")
+                }
+            }
+        }.start()
     }
 
     private fun saveCurrentVoice(shareAfter: Boolean) {

@@ -614,9 +614,56 @@ class VoiceChangerEngine(private val context: Context) {
     fun buildShareIntent(): Intent? {
         val uri = lastSavedUri ?: return null
         return Intent(Intent.ACTION_SEND).apply {
-            type = "audio/wav"
+            type = "audio/*"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun exportRawWavToCache(): File? {
+        val raw = recordedPcm
+        if (raw.isEmpty()) return null
+        return try {
+            val dir = File(context.cacheDir, "ai_voice").apply { mkdirs() }
+            val outFile = File(dir, "source_clean.wav")
+            val wavBytes = encodeWav(raw, SAMPLE_RATE)
+            FileOutputStream(outFile).use { it.write(wavBytes) }
+            outFile
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveExternalAudioFile(srcFile: File, label: String): String? {
+        if (!srcFile.exists()) return null
+        val ext = srcFile.extension.lowercase().ifEmpty { "wav" }
+        val mime = if (ext == "mp3") "audio/mpeg" else "audio/wav"
+        val fileName = "HyperTurbo_AI_${label}_${System.currentTimeMillis()}.$ext"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/HyperTurboX")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { os ->
+                        srcFile.inputStream().use { it.copyTo(os) }
+                    }
+                    lastSavedUri = uri
+                }
+                "Music/HyperTurboX/$fileName"
+            } else {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "HyperTurboX")
+                dir.mkdirs()
+                val dest = File(dir, fileName)
+                srcFile.copyTo(dest, overwrite = true)
+                lastSavedUri = Uri.fromFile(dest)
+                dest.absolutePath
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
