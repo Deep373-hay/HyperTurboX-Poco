@@ -11,8 +11,8 @@ android {
         applicationId = "com.poco.gameturbo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
     }
 
     val keystorePath = System.getenv("KEYSTORE_FILE")

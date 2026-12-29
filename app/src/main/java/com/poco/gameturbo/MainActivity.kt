@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         setupSetupTab()
 
         handleOpenTabIntent(intent)
+        UpdateChecker.checkForUpdates(this, manual = false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -112,6 +113,7 @@ class MainActivity : AppCompatActivity() {
         refreshQuickChips()
         refreshPermissionsChecklist()
         loadGamesList()
+        UpdateChecker.resumePendingInstallIfReady(this)
     }
 
     override fun onPause() {
@@ -967,6 +969,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.tvCurrentVersion.text =
+            "Current Version: v${UpdateChecker.currentVersionName(this)} (অ্যাপ ওপেন করলেই অটো-চেক হয়)"
+        binding.btnCheckUpdate.setOnClickListener {
+            toast("আপডেট চেক করা হচ্ছে...")
+            UpdateChecker.checkForUpdates(this, manual = true)
+        }
+
         binding.btnOpenAppInfo.setOnClickListener {
             val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
@@ -985,6 +994,9 @@ class MainActivity : AppCompatActivity() {
         val nm = getSystemService(NotificationManager::class.java)
         val dndOk = nm.isNotificationPolicyAccessGranted
         val writeSettingsOk = Settings.System.canWrite(this)
+        val installOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else true
         val pm = getSystemService(PowerManager::class.java)
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
         val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -997,6 +1009,13 @@ class MainActivity : AppCompatActivity() {
         }
         addPermRow(c, "Microphone (Voice Changer)", micOk) {
             ensureMicPermission()
+        }
+        addPermRow(c, "Install Unknown Apps (Auto-Update)", installOk) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            }
         }
         addPermRow(c, "Modify System Settings (Brightness Slider)", writeSettingsOk) {
             startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {

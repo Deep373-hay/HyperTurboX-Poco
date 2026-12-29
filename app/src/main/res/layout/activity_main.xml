@@ -1295,6 +1295,41 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- In-App Auto Update Card -->
+                <LinearLayout
+                    style="@style/TurboCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/SectionTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔄 In-App Auto Update (GitHub)" />
+
+                    <TextView
+                        android:id="@+id/tvCurrentVersion"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Current Version: v1.2.0 (অ্যাপ ওপেন করলেই অটো-চেক হয়)"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCheckUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:backgroundTint="@color/neon_green"
+                        android:text="Check for Updates Now"
+                        android:textColor="@color/bg_deep"
+                        android:textStyle="bold"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
+
                 <!-- Poco X7 Pro HyperOS Guide -->
                 <LinearLayout
                     style="@style/TurboCard"
