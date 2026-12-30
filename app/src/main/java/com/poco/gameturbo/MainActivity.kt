@@ -44,6 +44,11 @@ class MainActivity : AppCompatActivity() {
     private var pingTick = 0
     private var lastBoostGamePackage: String? = null
     private var aiRefFile: java.io.File? = null
+    private var isSyncingUi = false
+    private var gamesLoadedOnce = false
+    private var pendingRefreshRunnable: Runnable? = null
+    private var lastOverlayRefreshMs = 0L
+    private var liveBadgeAnimator: android.animation.ObjectAnimator? = null
 
     private val pickRefAudioLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -115,6 +120,16 @@ class MainActivity : AppCompatActivity() {
         setupVoiceTab()
         setupSetupTab()
 
+        // Entrance animation for smooth premium launch feel
+        binding.mainContentRoot.alpha = 0f
+        binding.mainContentRoot.translationY = dp(14).toFloat()
+        binding.mainContentRoot.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(320L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
+
         handleOpenTabIntent(intent)
         UpdateChecker.checkForUpdates(this, manual = false)
     }
@@ -136,24 +151,31 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        binding.glassAmbientBg.startAmbientAnimation()
         monitor.startFpsTracking()
         handler.post(dashRunnable)
         syncMasterSwitchState()
         refreshQuickChips()
         refreshPermissionsChecklist()
-        loadGamesList()
+        if (!gamesLoadedOnce) {
+            loadGamesList(force = false)
+        }
         UpdateChecker.resumePendingInstallIfReady(this)
     }
 
     override fun onPause() {
         super.onPause()
+        binding.glassAmbientBg.stopAmbientAnimation()
         handler.removeCallbacks(dashRunnable)
         monitor.stopFpsTracking()
     }
 
     override fun onDestroy() {
+        liveBadgeAnimator?.cancel()
+        pendingRefreshRunnable?.let { handler.removeCallbacks(it) }
         voiceEngine.release()
         seedVc.release()
+        monitor.shutdown()
         super.onDestroy()
     }
 
@@ -176,12 +198,23 @@ class MainActivity : AppCompatActivity() {
             for (t in tabs) {
                 if (t === target) {
                     if (t.visibility != View.VISIBLE) {
+                        t.animate().cancel()
                         t.alpha = 0f
-                        t.translationY = dp(10).toFloat()
+                        t.translationY = dp(14).toFloat()
+                        t.scaleX = 0.985f
+                        t.scaleY = 0.985f
                         t.visibility = View.VISIBLE
-                        t.animate().alpha(1f).translationY(0f).setDuration(190L).start()
+                        t.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(240L)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+                            .start()
                     }
                 } else {
+                    t.animate().cancel()
                     t.visibility = View.GONE
                 }
             }
@@ -196,10 +229,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupGamesTab() {
         binding.switchOverlayMaster.setOnCheckedChangeListener { buttonView, isChecked ->
-            if (!buttonView.isPressed) return@setOnCheckedChangeListener
+            if (isSyncingUi || !buttonView.isPressed) return@setOnCheckedChangeListener
             if (isChecked) {
                 if (!ensureOverlayPermission()) {
+                    isSyncingUi = true
                     buttonView.isChecked = false
+                    isSyncingUi = false
                     return@setOnCheckedChangeListener
                 }
                 ensureNotificationPermission()
@@ -210,36 +245,67 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed({ syncMasterSwitchState() }, 250L)
         }
 
+        attachBouncePress(binding.btnBoostNow)
         binding.btnBoostNow.setOnClickListener {
             runBoost(null)
         }
 
+        attachBouncePress(binding.chipQuickAim)
         binding.chipQuickAim.setOnClickListener {
             prefs.crosshairEnabled = !prefs.crosshairEnabled
+            isSyncingUi = true
             binding.switchCrosshair.isChecked = prefs.crosshairEnabled
+            isSyncingUi = false
             refreshQuickChips()
-            pushOverlayRefresh()
-        }
-
-        binding.chipQuickColor.setOnClickListener {
-            prefs.colorEnabled = !prefs.colorEnabled
-            if (prefs.colorEnabled && prefs.colorPreset == ColorPreset.OFF.id) {
-                prefs.colorPreset = ColorPreset.VIVID.id
-                prefs.colorIntensity = ColorPreset.VIVID.defaultIntensity
+            if (prefs.crosshairEnabled) {
+                ensureOverlayRunningForFeature()
+                toast("Crosshair চালু — গেমের মাঝে ফিক্সড Aim দেখাবে")
+            } else {
+                pushOverlayRefresh(immediate = true)
             }
-            binding.switchColorFilter.isChecked = prefs.colorEnabled
-            updateColorPreview()
-            refreshQuickChips()
-            pushOverlayRefresh()
         }
 
+        attachBouncePress(binding.chipQuickColor)
+        binding.chipQuickColor.setOnClickListener {
+            val enable = !prefs.colorEnabled
+            if (enable && prefs.colorPreset == ColorPreset.OFF.id) {
+                prefs.applyColorPresetDefaults(ColorPreset.CODM_PRO)
+            } else {
+                prefs.colorEnabled = enable
+            }
+            isSyncingUi = true
+            binding.switchColorFilter.isChecked = prefs.colorEnabled
+            binding.seekColorIntensity.progress = prefs.colorIntensity.coerceIn(0, binding.seekColorIntensity.max)
+            binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
+            binding.seekShadowLift.progress = prefs.shadowLift.coerceIn(0, binding.seekShadowLift.max)
+            binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
+            binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+            isSyncingUi = false
+            updateColorPreview()
+            renderColorPresets()
+            refreshQuickChips()
+            if (prefs.colorEnabled) {
+                ensureOverlayRunningForFeature()
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
+        }
+
+        attachBouncePress(binding.chipQuickHud)
         binding.chipQuickHud.setOnClickListener {
             prefs.fpsHudEnabled = !prefs.fpsHudEnabled
+            isSyncingUi = true
             binding.switchHudEnabled.isChecked = prefs.fpsHudEnabled
+            isSyncingUi = false
             refreshQuickChips()
-            pushOverlayRefresh()
+            if (prefs.fpsHudEnabled) {
+                ensureOverlayRunningForFeature()
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
         }
 
+        attachBouncePress(binding.btnAddApp)
         binding.btnAddApp.setOnClickListener {
             showAddGameDialog()
         }
@@ -255,7 +321,8 @@ class MainActivity : AppCompatActivity() {
             "Right Edge" to "Overlay right side",
             "Boost FPS" to "Boost RAM and FPS lag fix",
             "Madara Voice" to "Madara voice clear no echo",
-            "Goku Voice" to "Goku voice clear no echo"
+            "Goku Voice" to "Goku voice clear no echo",
+            "All Off" to "all off"
         )
         val row = binding.aiQuickChipsRow
         row.removeAllViews()
@@ -276,9 +343,11 @@ class MainActivity : AppCompatActivity() {
                     runAiQuery(cmd)
                 }
             }
+            attachBouncePress(tv)
             row.addView(tv)
         }
 
+        attachBouncePress(binding.btnRunAiCmd)
         binding.btnRunAiCmd.setOnClickListener {
             runAiQuery(binding.etAiCommand.text.toString())
         }
@@ -289,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnRunAiCmd.text = "..."
         HyperAiAssistant.executeCommand(query, prefs) { res ->
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.btnRunAiCmd.isEnabled = true
                 binding.btnRunAiCmd.text = "Ask AI"
 
@@ -298,27 +368,70 @@ class MainActivity : AppCompatActivity() {
                     res.reply
                 }
                 binding.tvAiAssistantReply.text = summary
+                binding.tvAiAssistantReply.animate().cancel()
+                binding.tvAiAssistantReply.alpha = 0f
+                binding.tvAiAssistantReply.translationY = dp(6).toFloat()
                 binding.tvAiAssistantReply.visibility = View.VISIBLE
+                binding.tvAiAssistantReply.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                    .start()
 
-                // Sync all UI controls live
-                applyAppTheme()
-                binding.switchCrosshair.isChecked = prefs.crosshairEnabled
-                binding.crosshairPreview.applyPrefs(prefs)
-                renderCrosshairStyles()
-                renderCrosshairColors()
-                binding.switchColorFilter.isChecked = prefs.colorEnabled
-                binding.seekColorIntensity.progress = prefs.colorIntensity
-                binding.seekShadowLift.progress = prefs.shadowLift
-                binding.switchColorVignette.isChecked = prefs.vignetteEnabled
-                updateColorPreview()
-                renderColorPresets()
-                renderVoicePresets()
-                binding.switchHudEnabled.isChecked = prefs.fpsHudEnabled
-                binding.switchOverlayRight.isChecked = prefs.overlayOnRight
-                binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, 47)
-                binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, 85)
-                refreshQuickChips()
-                pushOverlayRefresh()
+                // Sync all UI controls safely without triggering recursive listener storms
+                isSyncingUi = true
+                try {
+                    applyAppTheme()
+                    binding.switchCrosshair.isChecked = prefs.crosshairEnabled
+                    binding.seekAimSize.progress = (prefs.crosshairSizeDp - 10).coerceIn(0, binding.seekAimSize.max)
+                    binding.tvAimSize.text = "Size: ${prefs.crosshairSizeDp} dp"
+                    binding.seekAimStroke.progress = (prefs.crosshairStrokePx - 2).coerceIn(0, binding.seekAimStroke.max)
+                    binding.tvAimStroke.text = "Thickness: ${prefs.crosshairStrokePx} px"
+                    binding.seekAimOpacity.progress = (prefs.crosshairOpacity - 25).coerceIn(0, binding.seekAimOpacity.max)
+                    binding.tvAimOpacity.text = "Opacity: ${prefs.crosshairOpacity}%"
+                    binding.switchAimOutline.isChecked = prefs.crosshairOutline
+                    binding.crosshairPreview.applyPrefs(prefs)
+                    renderCrosshairStyles()
+                    renderCrosshairColors()
+
+                    binding.switchColorFilter.isChecked = prefs.colorEnabled
+                    binding.seekColorIntensity.progress = prefs.colorIntensity.coerceIn(0, binding.seekColorIntensity.max)
+                    binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
+                    binding.seekShadowLift.progress = prefs.shadowLift.coerceIn(0, binding.seekShadowLift.max)
+                    binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
+                    binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+                    updateColorPreview()
+                    renderColorPresets()
+                    renderVoicePresets()
+                    binding.switchNoiseGate.isChecked = prefs.noiseGateEnabled
+                    binding.seekVoiceEcho.progress = prefs.voiceEchoFine.coerceIn(0, binding.seekVoiceEcho.max)
+                    binding.tvVoiceEchoFine.text = "Optional Echo (0% = Clear): ${prefs.voiceEchoFine}%"
+                    renderThemeAccents()
+
+                    binding.switchHudEnabled.isChecked = prefs.fpsHudEnabled
+                    binding.switchOverlayRight.isChecked = prefs.overlayOnRight
+                    binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, binding.seekOverlayAlpha.max)
+                    binding.tvOverlayAlpha.text = "Overlay Panel Opacity: ${prefs.overlayPanelAlpha}%"
+                    binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, binding.seekGlassGlow.max)
+                    binding.tvGlassGlow.text = "Aurora Glass Glow: ${prefs.glassGlowPercent}%"
+                    binding.seekHandleWidth.progress = (prefs.handleWidthDp - 4).coerceIn(0, binding.seekHandleWidth.max)
+                    binding.tvHandleWidth.text = "Slide Handle Width: ${prefs.handleWidthDp} dp"
+                    binding.seekHandleAlpha.progress = (prefs.handleAlphaPercent - 25).coerceIn(0, binding.seekHandleAlpha.max)
+                    binding.tvHandleAlpha.text = "Slide Handle Opacity: ${prefs.handleAlphaPercent}%"
+                    refreshQuickChips()
+                } finally {
+                    isSyncingUi = false
+                }
+
+                when (res.startOverlay) {
+                    true -> ensureOverlayRunningForFeature()
+                    false -> {
+                        stopOverlayService()
+                        handler.postDelayed({ syncMasterSwitchState() }, 220L)
+                    }
+                    null -> pushOverlayRefresh(immediate = true)
+                }
 
                 if (res.toggleDnd != null) {
                     val nm = getSystemService(NotificationManager::class.java)
@@ -348,6 +461,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val res = monitor.boostMemory(excludePackage = gamePkg ?: packageName)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 binding.btnBoostNow.isEnabled = true
                 binding.btnBoostNow.text = "🚀 TURBO BOOST NOW"
                 binding.tvBoostFeedback.visibility = View.VISIBLE
@@ -363,33 +477,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDashboardTelemetry() {
-        val s = monitor.readSnapshot()
-        binding.tvDashHz.text = "${s.displayHz} Hz"
-        binding.tvDashTemp.text = String.format("%.1f°C", s.batteryTempC)
-        binding.tvDashTemp.setTextColor(
-            when {
-                s.batteryTempC < 38f -> getColor(R.color.neon_green)
-                s.batteryTempC < 42f -> getColor(R.color.neon_amber)
-                else -> getColor(R.color.neon_red)
-            }
-        )
-        binding.tvDashRam.text = "${s.ramPercent}%"
-        binding.tvDashRamDetail.text =
-            "Free RAM: ${s.ramFreeMb} MB / Total: ${s.ramTotalMb} MB • Battery: ${s.batteryPercent}%" +
-                if (s.cpuFreqMhz > 0) " • CPU: ${s.cpuFreqMhz} MHz" else ""
-        binding.tvDashPing.text = if (s.pingMs > 0) "${s.pingMs} ms" else "-- ms"
-        syncMasterSwitchState()
+        monitor.readSnapshotAsync { s ->
+            if (isFinishing || isDestroyed) return@readSnapshotAsync
+            binding.tvDashHz.text = "${s.displayHz} Hz"
+            binding.tvDashTemp.text = String.format("%.1f°C", s.batteryTempC)
+            binding.tvDashTemp.setTextColor(
+                when {
+                    s.batteryTempC < 38f -> getColor(R.color.neon_green)
+                    s.batteryTempC < 42f -> getColor(R.color.neon_amber)
+                    else -> getColor(R.color.neon_red)
+                }
+            )
+            binding.tvDashRam.text = "${s.ramPercent}%"
+            binding.tvDashRamDetail.text =
+                "Free RAM: ${s.ramFreeMb} MB / Total: ${s.ramTotalMb} MB • Battery: ${s.batteryPercent}%" +
+                    if (s.cpuFreqMhz > 0) " • CPU: ${s.cpuFreqMhz} MHz" else ""
+            binding.tvDashPing.text = if (s.pingMs > 0) "${s.pingMs} ms" else "-- ms"
+            syncMasterSwitchState()
+        }
     }
 
     private fun syncMasterSwitchState() {
         val running = OverlayService.isRunning
         if (binding.switchOverlayMaster.isChecked != running) {
+            isSyncingUi = true
             binding.switchOverlayMaster.isChecked = running
+            isSyncingUi = false
         }
         binding.tvOverlayBadge.text = if (running) "● LIVE" else "● IDLE"
         binding.tvOverlayBadge.setTextColor(
             getColor(if (running) R.color.neon_green else R.color.text_secondary)
         )
+        if (running) {
+            if (liveBadgeAnimator?.isRunning != true) {
+                liveBadgeAnimator = android.animation.ObjectAnimator.ofFloat(
+                    binding.tvOverlayBadge, "alpha", 1f, 0.45f
+                ).apply {
+                    duration = 850L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    start()
+                }
+            }
+        } else {
+            liveBadgeAnimator?.cancel()
+            liveBadgeAnimator = null
+            binding.tvOverlayBadge.alpha = 1f
+        }
     }
 
     private fun refreshQuickChips() {
@@ -421,68 +555,107 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadGamesList() {
-        val container = binding.gamesListContainer
-        container.removeAllViews()
+    private var gamesLoading = false
 
-        val pm = packageManager
-        val pinned = prefs.pinnedPackages
-        val installed = try {
-            pm.getInstalledApplications(0)
-        } catch (_: Exception) {
-            emptyList()
-        }
+    private fun loadGamesList(force: Boolean = true) {
+        if (gamesLoading) return
+        if (!force && gamesLoadedOnce) return
+        gamesLoading = true
 
-        val gameKeywords = listOf(
-            "pubg", "bgmi", "freefire", "dts.freefire", "codm", "callofduty", "activision",
-            "mihoyo", "genshin", "mobilelegends", "moonton", "supercell", "clash", "brawl",
-            "minecraft", "mojang", "roblox", "efootball", "konami", "asphalt", "gameloft",
-            "standoff", "axlebolt", "ea.gp", "fifa", "fc.mobile", "valorant", "riot",
-            "subway", "kiloo", "garena", "tencent.ig", "krafton", "shadowfight", "nekki"
-        )
-
-        val games = installed.filter { app ->
-            if (app.packageName == packageName) return@filter false
-            if (pm.getLaunchIntentForPackage(app.packageName) == null) return@filter false
-            val isPinned = pinned.contains(app.packageName)
-            val isCatGame = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                app.category == ApplicationInfo.CATEGORY_GAME
-            val matchesName = gameKeywords.any { app.packageName.lowercase().contains(it) }
-            isPinned || isCatGame || matchesName
-        }.sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
-
-        if (games.isEmpty()) {
-            binding.tvNoGames.visibility = View.VISIBLE
-            return
-        }
-        binding.tvNoGames.visibility = View.GONE
-
-        val inflater = LayoutInflater.from(this)
-        for (app in games) {
-            val row = inflater.inflate(R.layout.item_game, container, false)
-            val label = pm.getApplicationLabel(app).toString()
-            row.findViewById<ImageView>(R.id.ivGameIcon).setImageDrawable(pm.getApplicationIcon(app))
-            row.findViewById<TextView>(R.id.tvGameName).text = label
-            row.findViewById<TextView>(R.id.tvGamePkg).text = app.packageName
-            row.findViewById<TextView>(R.id.btnPlayGame).setOnClickListener {
-                launchGameWithTurbo(app.packageName, label)
+        val pinned = prefs.pinnedPackages.toSet()
+        val myPkg = packageName
+        Thread {
+            val pm = packageManager
+            val installed = try {
+                pm.getInstalledApplications(0)
+            } catch (_: Exception) {
+                emptyList()
             }
-            row.setOnLongClickListener {
-                if (pinned.contains(app.packageName)) {
-                    AlertDialog.Builder(this)
-                        .setTitle(label)
-                        .setMessage("এই অ্যাপটি গেম লিস্ট থেকে সরাতে চান?")
-                        .setPositiveButton("Remove") { _, _ ->
-                            prefs.pinnedPackages = prefs.pinnedPackages - app.packageName
-                            loadGamesList()
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
+
+            val gameKeywords = listOf(
+                "pubg", "bgmi", "freefire", "dts.freefire", "codm", "callofduty", "activision",
+                "mihoyo", "genshin", "mobilelegends", "moonton", "supercell", "clash", "brawl",
+                "minecraft", "mojang", "roblox", "efootball", "konami", "asphalt", "gameloft",
+                "standoff", "axlebolt", "ea.gp", "fifa", "fc.mobile", "valorant", "riot",
+                "subway", "kiloo", "garena", "tencent.ig", "krafton", "shadowfight", "nekki"
+            )
+
+            data class GameEntry(
+                val pkg: String,
+                val label: String,
+                val icon: android.graphics.drawable.Drawable,
+                val isPinned: Boolean
+            )
+
+            val entries = installed.filter { app ->
+                if (app.packageName == myPkg) return@filter false
+                if (pm.getLaunchIntentForPackage(app.packageName) == null) return@filter false
+                val isPinned = pinned.contains(app.packageName)
+                val isCatGame = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    app.category == ApplicationInfo.CATEGORY_GAME
+                val matchesName = gameKeywords.any { app.packageName.lowercase().contains(it) }
+                isPinned || isCatGame || matchesName
+            }.map { app ->
+                GameEntry(
+                    pkg = app.packageName,
+                    label = pm.getApplicationLabel(app).toString(),
+                    icon = pm.getApplicationIcon(app),
+                    isPinned = pinned.contains(app.packageName)
+                )
+            }.sortedBy { it.label.lowercase() }
+
+            runOnUiThread {
+                gamesLoading = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                gamesLoadedOnce = true
+
+                val container = binding.gamesListContainer
+                container.removeAllViews()
+
+                if (entries.isEmpty()) {
+                    binding.tvNoGames.visibility = View.VISIBLE
+                    return@runOnUiThread
                 }
-                true
+                binding.tvNoGames.visibility = View.GONE
+
+                val inflater = LayoutInflater.from(this)
+                entries.forEachIndexed { idx, entry ->
+                    val row = inflater.inflate(R.layout.item_game, container, false)
+                    row.findViewById<ImageView>(R.id.ivGameIcon).setImageDrawable(entry.icon)
+                    row.findViewById<TextView>(R.id.tvGameName).text = entry.label
+                    row.findViewById<TextView>(R.id.tvGamePkg).text = entry.pkg
+                    val playBtn = row.findViewById<TextView>(R.id.btnPlayGame)
+                    attachBouncePress(playBtn)
+                    playBtn.setOnClickListener {
+                        launchGameWithTurbo(entry.pkg, entry.label)
+                    }
+                    row.setOnLongClickListener {
+                        if (entry.isPinned) {
+                            AlertDialog.Builder(this)
+                                .setTitle(entry.label)
+                                .setMessage("এই অ্যাপটি গেম লিস্ট থেকে সরাতে চান?")
+                                .setPositiveButton("Remove") { _, _ ->
+                                    prefs.pinnedPackages = prefs.pinnedPackages - entry.pkg
+                                    loadGamesList(force = true)
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        }
+                        true
+                    }
+                    row.alpha = 0f
+                    row.translationY = dp(14).toFloat()
+                    container.addView(row)
+                    row.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setStartDelay((idx * 35L).coerceAtMost(245L))
+                        .setDuration(240L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                        .start()
+                }
             }
-            container.addView(row)
-        }
+        }.start()
     }
 
     private fun launchGameWithTurbo(pkg: String, label: String) {
@@ -509,76 +682,101 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddGameDialog() {
-        val pm = packageManager
-        val apps = pm.getInstalledApplications(0)
-            .filter { it.packageName != packageName && pm.getLaunchIntentForPackage(it.packageName) != null }
-            .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
-
-        val labels = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("গেম বা অ্যাপ অ্যাড করুন")
-            .setItems(labels) { _, which ->
-                val selected = apps[which].packageName
-                prefs.pinnedPackages = prefs.pinnedPackages + selected
-                toast("${labels[which]} অ্যাড হয়েছে!")
-                loadGamesList()
+        toast("অ্যাপ লিস্ট লোড হচ্ছে...")
+        val myPkg = packageName
+        Thread {
+            val pm = packageManager
+            val apps = pm.getInstalledApplications(0)
+                .filter { it.packageName != myPkg && pm.getLaunchIntentForPackage(it.packageName) != null }
+                .map { it.packageName to pm.getApplicationLabel(it).toString() }
+                .sortedBy { it.second.lowercase() }
+            val labels = apps.map { it.second }.toTypedArray()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                AlertDialog.Builder(this)
+                    .setTitle("গেম বা অ্যাপ অ্যাড করুন")
+                    .setItems(labels) { _, which ->
+                        val selected = apps[which].first
+                        prefs.pinnedPackages = prefs.pinnedPackages + selected
+                        toast("${labels[which]} অ্যাড হয়েছে!")
+                        loadGamesList(force = true)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.start()
     }
 
     // ==================== TAB 2: CROSSHAIR ====================
 
     private fun setupCrosshairTab() {
+        isSyncingUi = true
         binding.switchCrosshair.isChecked = prefs.crosshairEnabled
+        binding.switchAimOutline.isChecked = prefs.crosshairOutline
+        isSyncingUi = false
+
         binding.switchCrosshair.setOnCheckedChangeListener { _, isChecked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.crosshairEnabled = isChecked
             refreshQuickChips()
-            pushOverlayRefresh()
+            if (isChecked) {
+                ensureOverlayRunningForFeature()
+                toast("Crosshair চালু — গেমের মাঝে ফিক্সড Aim দেখাবে")
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
         }
 
         renderCrosshairStyles()
         renderCrosshairColors()
 
-        binding.seekAimSize.progress = prefs.crosshairSizeDp - 10
+        binding.seekAimSize.progress = (prefs.crosshairSizeDp - 10).coerceIn(0, binding.seekAimSize.max)
         binding.tvAimSize.text = "Size: ${prefs.crosshairSizeDp} dp"
-        binding.seekAimSize.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekAimSize.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.crosshairSizeDp = p + 10
             binding.tvAimSize.text = "Size: ${prefs.crosshairSizeDp} dp"
             binding.crosshairPreview.applyPrefs(prefs)
             pushOverlayRefresh()
         })
 
-        binding.seekAimStroke.progress = prefs.crosshairStrokePx - 2
+        binding.seekAimStroke.progress = (prefs.crosshairStrokePx - 2).coerceIn(0, binding.seekAimStroke.max)
         binding.tvAimStroke.text = "Thickness: ${prefs.crosshairStrokePx} px"
-        binding.seekAimStroke.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekAimStroke.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.crosshairStrokePx = p + 2
             binding.tvAimStroke.text = "Thickness: ${prefs.crosshairStrokePx} px"
             binding.crosshairPreview.applyPrefs(prefs)
             pushOverlayRefresh()
         })
 
-        binding.seekAimOpacity.progress = prefs.crosshairOpacity - 25
+        binding.seekAimOpacity.progress = (prefs.crosshairOpacity - 25).coerceIn(0, binding.seekAimOpacity.max)
         binding.tvAimOpacity.text = "Opacity: ${prefs.crosshairOpacity}%"
-        binding.seekAimOpacity.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekAimOpacity.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.crosshairOpacity = p + 25
             binding.tvAimOpacity.text = "Opacity: ${prefs.crosshairOpacity}%"
             binding.crosshairPreview.applyPrefs(prefs)
             pushOverlayRefresh()
         })
 
-        binding.switchAimOutline.isChecked = prefs.crosshairOutline
         binding.switchAimOutline.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.crosshairOutline = checked
             binding.crosshairPreview.applyPrefs(prefs)
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
 
         val updateOffsetLabel = {
             binding.tvAimOffset.text = "Position Offset: X=${prefs.crosshairOffsetX}, Y=${prefs.crosshairOffsetY}"
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
-        updateOffsetLabel()
+        binding.tvAimOffset.text = "Position Offset: X=${prefs.crosshairOffsetX}, Y=${prefs.crosshairOffsetY}"
+
+        listOf(
+            binding.btnAimLeft,
+            binding.btnAimRight,
+            binding.btnAimUp,
+            binding.btnAimDown,
+            binding.btnAimReset
+        ).forEach { attachBouncePress(it) }
 
         binding.btnAimLeft.setOnClickListener { prefs.crosshairOffsetX -= 4; updateOffsetLabel() }
         binding.btnAimRight.setOnClickListener { prefs.crosshairOffsetX += 4; updateOffsetLabel() }
@@ -612,9 +810,10 @@ class MainActivity : AppCompatActivity() {
                     prefs.crosshairStyle = style.id
                     binding.crosshairPreview.applyPrefs(prefs)
                     renderCrosshairStyles()
-                    pushOverlayRefresh()
+                    pushOverlayRefresh(immediate = true)
                 }
             }
+            attachBouncePress(chip)
             if (idx < 3) binding.crosshairStyleRow1.addView(chip)
             else binding.crosshairStyleRow2.addView(chip)
         }
@@ -645,9 +844,10 @@ class MainActivity : AppCompatActivity() {
                     prefs.crosshairColor = color
                     binding.crosshairPreview.applyPrefs(prefs)
                     renderCrosshairColors()
-                    pushOverlayRefresh()
+                    pushOverlayRefresh(immediate = true)
                 }
             }
+            attachBouncePress(swatch)
             binding.crosshairColorRow.addView(swatch)
         }
     }
@@ -655,47 +855,78 @@ class MainActivity : AppCompatActivity() {
     // ==================== TAB 3: COLOR ENHANCE ====================
 
     private fun setupColorTab() {
+        isSyncingUi = true
         binding.switchColorFilter.isChecked = prefs.colorEnabled
+        binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+        isSyncingUi = false
+
         binding.switchColorFilter.setOnCheckedChangeListener { _, isChecked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             if (isChecked && prefs.colorPreset == ColorPreset.OFF.id) {
                 prefs.applyColorPresetDefaults(ColorPreset.CODM_PRO)
-                binding.seekColorIntensity.progress = prefs.colorIntensity
-                binding.seekShadowLift.progress = prefs.shadowLift
+                isSyncingUi = true
+                binding.seekColorIntensity.progress = prefs.colorIntensity.coerceIn(0, binding.seekColorIntensity.max)
+                binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
+                binding.seekShadowLift.progress = prefs.shadowLift.coerceIn(0, binding.seekShadowLift.max)
+                binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
                 binding.switchColorVignette.isChecked = prefs.vignetteEnabled
+                isSyncingUi = false
             } else {
                 prefs.colorEnabled = isChecked
             }
             updateColorPreview()
             renderColorPresets()
             refreshQuickChips()
-            pushOverlayRefresh()
+            if (prefs.colorEnabled) {
+                ensureOverlayRunningForFeature()
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
         }
 
         renderColorPresets()
 
-        binding.seekColorIntensity.progress = prefs.colorIntensity
+        binding.seekColorIntensity.progress = prefs.colorIntensity.coerceIn(0, binding.seekColorIntensity.max)
         binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
-        binding.seekColorIntensity.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekColorIntensity.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.colorIntensity = p
+            if (p > 0 && prefs.colorPreset == ColorPreset.OFF.id) {
+                prefs.colorPreset = ColorPreset.CODM_PRO.id
+                prefs.colorEnabled = true
+                isSyncingUi = true
+                binding.switchColorFilter.isChecked = true
+                isSyncingUi = false
+                renderColorPresets()
+                refreshQuickChips()
+            }
             binding.tvColorIntensity.text = "Color Intensity: $p%"
             updateColorPreview()
             pushOverlayRefresh()
         })
 
-        binding.seekShadowLift.progress = prefs.shadowLift
+        binding.seekShadowLift.progress = prefs.shadowLift.coerceIn(0, binding.seekShadowLift.max)
         binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
-        binding.seekShadowLift.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekShadowLift.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.shadowLift = p
+            if (p > 0 && prefs.colorPreset == ColorPreset.OFF.id) {
+                prefs.colorPreset = ColorPreset.SHADOW_LIFT.id
+                prefs.colorEnabled = true
+                isSyncingUi = true
+                binding.switchColorFilter.isChecked = true
+                isSyncingUi = false
+                renderColorPresets()
+                refreshQuickChips()
+            }
             binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): $p%"
             updateColorPreview()
             pushOverlayRefresh()
         })
 
-        binding.switchColorVignette.isChecked = prefs.vignetteEnabled
         binding.switchColorVignette.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.vignetteEnabled = checked
             updateColorPreview()
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
 
         binding.seekRgbR.progress = prefs.customR
@@ -705,25 +936,26 @@ class MainActivity : AppCompatActivity() {
         binding.tvRgbG.text = "Green: ${prefs.customG}"
         binding.tvRgbB.text = "Blue: ${prefs.customB}"
 
-        binding.seekRgbR.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekRgbR.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.customR = p
             binding.tvRgbR.text = "Red: $p"
             updateColorPreview()
             pushOverlayRefresh()
         })
-        binding.seekRgbG.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekRgbG.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.customG = p
             binding.tvRgbG.text = "Green: $p"
             updateColorPreview()
             pushOverlayRefresh()
         })
-        binding.seekRgbB.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekRgbB.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.customB = p
             binding.tvRgbB.text = "Blue: $p"
             updateColorPreview()
             pushOverlayRefresh()
         })
 
+        attachBouncePress(binding.btnOpenDisplayColor)
         binding.btnOpenDisplayColor.setOnClickListener {
             try {
                 startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
@@ -810,20 +1042,27 @@ class MainActivity : AppCompatActivity() {
                     })
                     setOnClickListener {
                         prefs.applyColorPresetDefaults(preset)
-                        binding.seekColorIntensity.progress = prefs.colorIntensity
+                        isSyncingUi = true
+                        binding.seekColorIntensity.progress = prefs.colorIntensity.coerceIn(0, binding.seekColorIntensity.max)
                         binding.tvColorIntensity.text = "Color Intensity: ${prefs.colorIntensity}%"
-                        binding.seekShadowLift.progress = prefs.shadowLift
+                        binding.seekShadowLift.progress = prefs.shadowLift.coerceIn(0, binding.seekShadowLift.max)
                         binding.tvShadowLift.text = "Shadow Lift (অন্ধকার কোণা উজ্জ্বল): ${prefs.shadowLift}%"
                         binding.switchColorVignette.isChecked = prefs.vignetteEnabled
                         binding.switchColorFilter.isChecked = prefs.colorEnabled
+                        isSyncingUi = false
                         binding.customRgbBox.visibility =
                             if (preset == ColorPreset.CUSTOM) View.VISIBLE else View.GONE
                         updateColorPreview()
                         renderColorPresets()
                         refreshQuickChips()
-                        pushOverlayRefresh()
+                        if (preset != ColorPreset.OFF) {
+                            ensureOverlayRunningForFeature()
+                        } else {
+                            pushOverlayRefresh(immediate = true)
+                        }
                     }
                 }
+                attachBouncePress(card)
                 row.addView(card)
             }
             container.addView(row)
@@ -848,8 +1087,11 @@ class MainActivity : AppCompatActivity() {
         renderVoicePresets()
         renderSoundboard()
 
+        isSyncingUi = true
         binding.switchNoiseGate.isChecked = prefs.noiseGateEnabled
+        isSyncingUi = false
         binding.switchNoiseGate.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.noiseGateEnabled = checked
         }
 
@@ -1207,6 +1449,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                attachBouncePress(card)
                 row.addView(card)
             }
             container.addView(row)
@@ -1229,6 +1472,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnClickListener { SoundboardPlayer.play(fx) }
             }
+            attachBouncePress(btn)
             if (idx < 3) binding.soundboardRow1.addView(btn)
             else binding.soundboardRow2.addView(btn)
         }
@@ -1237,33 +1481,45 @@ class MainActivity : AppCompatActivity() {
     // ==================== TAB 5: SETUP & HYPEROS ====================
 
     private fun setupSetupTab() {
+        isSyncingUi = true
         binding.switchHudEnabled.isChecked = prefs.fpsHudEnabled
+        binding.switchHudTemp.isChecked = prefs.showTempInHud
+        binding.switchHudRam.isChecked = prefs.showRamInHud
+        binding.switchHudPing.isChecked = prefs.showPingInHud
+        binding.switchAutoDnd.isChecked = prefs.autoDndOnLaunch
+        isSyncingUi = false
+
         binding.switchHudEnabled.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.fpsHudEnabled = checked
             refreshQuickChips()
-            pushOverlayRefresh()
+            if (checked) {
+                ensureOverlayRunningForFeature()
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
         }
 
-        binding.switchHudTemp.isChecked = prefs.showTempInHud
         binding.switchHudTemp.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.showTempInHud = checked
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
 
-        binding.switchHudRam.isChecked = prefs.showRamInHud
         binding.switchHudRam.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.showRamInHud = checked
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
 
-        binding.switchHudPing.isChecked = prefs.showPingInHud
         binding.switchHudPing.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.showPingInHud = checked
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
         }
 
-        binding.switchAutoDnd.isChecked = prefs.autoDndOnLaunch
         binding.switchAutoDnd.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.autoDndOnLaunch = checked
             if (checked) {
                 val nm = getSystemService(NotificationManager::class.java)
@@ -1275,11 +1531,13 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvCurrentVersion.text =
             "Current Version: v${UpdateChecker.currentVersionName(this)} (অ্যাপ ওপেন করলেই অটো-চেক হয়)"
+        attachBouncePress(binding.btnCheckUpdate)
         binding.btnCheckUpdate.setOnClickListener {
             toast("আপডেট চেক করা হচ্ছে...")
             UpdateChecker.checkForUpdates(this, manual = true)
         }
 
+        attachBouncePress(binding.btnOpenAppInfo)
         binding.btnOpenAppInfo.setOnClickListener {
             val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
@@ -1294,7 +1552,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupCustomizerCard() {
         renderThemeAccents()
 
-        binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, 85)
+        binding.seekGlassGlow.progress = (prefs.glassGlowPercent - 15).coerceIn(0, binding.seekGlassGlow.max)
         binding.tvGlassGlow.text = "Aurora Glass Glow: ${prefs.glassGlowPercent}%"
         binding.seekGlassGlow.setOnSeekBarChangeListener(simpleSeek { p ->
             prefs.glassGlowPercent = p + 15
@@ -1302,38 +1560,42 @@ class MainActivity : AppCompatActivity() {
             applyAppTheme()
         })
 
+        isSyncingUi = true
         binding.switchOverlayRight.isChecked = prefs.overlayOnRight
+        isSyncingUi = false
         binding.switchOverlayRight.setOnCheckedChangeListener { _, checked ->
+            if (isSyncingUi) return@setOnCheckedChangeListener
             prefs.overlayOnRight = checked
-            pushOverlayRefresh()
+            pushOverlayRefresh(immediate = true)
             toast(if (checked) "Slide Handle ডান পাশে নেওয়া হয়েছে" else "Slide Handle বাম পাশে নেওয়া হয়েছে")
         }
 
-        binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, 47)
+        binding.seekOverlayAlpha.progress = (prefs.overlayPanelAlpha - 45).coerceIn(0, binding.seekOverlayAlpha.max)
         binding.tvOverlayAlpha.text = "Overlay Panel Opacity: ${prefs.overlayPanelAlpha}%"
-        binding.seekOverlayAlpha.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekOverlayAlpha.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.overlayPanelAlpha = p + 45
             binding.tvOverlayAlpha.text = "Overlay Panel Opacity: ${prefs.overlayPanelAlpha}%"
             pushOverlayRefresh()
         })
 
-        binding.seekHandleWidth.progress = (prefs.handleWidthDp - 4).coerceIn(0, 10)
+        binding.seekHandleWidth.progress = (prefs.handleWidthDp - 4).coerceIn(0, binding.seekHandleWidth.max)
         binding.tvHandleWidth.text = "Slide Handle Width: ${prefs.handleWidthDp} dp"
-        binding.seekHandleWidth.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekHandleWidth.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.handleWidthDp = p + 4
             binding.tvHandleWidth.text = "Slide Handle Width: ${prefs.handleWidthDp} dp"
             pushOverlayRefresh()
         })
 
-        binding.seekHandleAlpha.progress = (prefs.handleAlphaPercent - 25).coerceIn(0, 75)
+        binding.seekHandleAlpha.progress = (prefs.handleAlphaPercent - 25).coerceIn(0, binding.seekHandleAlpha.max)
         binding.tvHandleAlpha.text = "Slide Handle Opacity: ${prefs.handleAlphaPercent}%"
-        binding.seekHandleAlpha.setOnSeekBarChangeListener(simpleSeek { p ->
+        binding.seekHandleAlpha.setOnSeekBarChangeListener(simpleSeek(onStop = { pushOverlayRefresh(immediate = true) }) { p ->
             prefs.handleAlphaPercent = p + 25
             binding.tvHandleAlpha.text = "Slide Handle Opacity: ${prefs.handleAlphaPercent}%"
             pushOverlayRefresh()
         })
 
         binding.etGeminiKey.setText(prefs.geminiApiKey)
+        attachBouncePress(binding.btnSaveGeminiKey)
         binding.btnSaveGeminiKey.setOnClickListener {
             val key = binding.etGeminiKey.text.toString().trim()
             prefs.geminiApiKey = key
@@ -1364,6 +1626,7 @@ class MainActivity : AppCompatActivity() {
                     applyAppTheme()
                 }
             }
+            attachBouncePress(dot)
             row.addView(dot)
         }
     }
@@ -1465,7 +1728,7 @@ class MainActivity : AppCompatActivity() {
             })
 
             if (!granted) {
-                addView(TextView(context).apply {
+                val fixBtn = TextView(context).apply {
                     text = "ALLOW"
                     textSize = 10f
                     setTypeface(null, android.graphics.Typeface.BOLD)
@@ -1473,7 +1736,9 @@ class MainActivity : AppCompatActivity() {
                     background = getDrawable(R.drawable.bg_tile_selected)
                     setPadding(dp(10), dp(5), dp(10), dp(5))
                     setOnClickListener { onFix() }
-                })
+                }
+                attachBouncePress(fixBtn)
+                addView(fixBtn)
             }
         }
         parent.addView(row)
@@ -1491,6 +1756,20 @@ class MainActivity : AppCompatActivity() {
             )
         )
         return false
+    }
+
+    private fun ensureOverlayRunningForFeature() {
+        if (Settings.canDrawOverlays(this)) {
+            if (!OverlayService.isRunning) {
+                ensureNotificationPermission()
+                startOverlayService()
+                handler.postDelayed({ syncMasterSwitchState() }, 250L)
+            } else {
+                pushOverlayRefresh(immediate = true)
+            }
+        } else {
+            ensureOverlayPermission()
+        }
     }
 
     private fun ensureMicPermission(): Boolean {
@@ -1525,11 +1804,26 @@ class MainActivity : AppCompatActivity() {
         startService(intent)
     }
 
-    private fun pushOverlayRefresh() {
-        if (OverlayService.isRunning) {
-            startService(Intent(this, OverlayService::class.java).apply {
-                action = OverlayService.ACTION_REFRESH
-            })
+    private fun pushOverlayRefresh(immediate: Boolean = false) {
+        if (!OverlayService.isRunning) return
+        pendingRefreshRunnable?.let { handler.removeCallbacks(it) }
+        val send = Runnable {
+            if (OverlayService.isRunning) {
+                lastOverlayRefreshMs = android.os.SystemClock.uptimeMillis()
+                try {
+                    startService(Intent(this, OverlayService::class.java).apply {
+                        action = OverlayService.ACTION_REFRESH
+                    })
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val elapsed = android.os.SystemClock.uptimeMillis() - lastOverlayRefreshMs
+        if (immediate || elapsed >= 45L) {
+            send.run()
+        } else {
+            pendingRefreshRunnable = send
+            handler.postDelayed(send, 45L - elapsed)
         }
     }
 
@@ -1539,13 +1833,45 @@ class MainActivity : AppCompatActivity() {
         toast("$label কমান্ড কপি হয়েছে! Shizuku / ADB-তে পেস্ট করুন")
     }
 
-    private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+    private fun simpleSeek(
+        onStop: (() -> Unit)? = null,
+        onChange: (Int) -> Unit
+    ) = object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
             if (fromUser) onChange(progress)
         }
 
         override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        override fun onStopTrackingTouch(seekBar: SeekBar?) {
+            onStop?.invoke()
+        }
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun attachBouncePress(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(0.95f)
+                        .scaleY(0.95f)
+                        .setDuration(80L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(140L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                        .start()
+                }
+            }
+            false
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

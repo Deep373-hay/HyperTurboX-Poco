@@ -1,25 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Crisp diagonal frosted glass rim -->
+    <!-- Strong crisp liquid glass rim highlight -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
-                android:startColor="#48FFFFFF"
-                android:centerColor="#16FFFFFF"
-                android:endColor="#2800E5FF" />
-            <corners android:radius="24dp" />
+                android:startColor="#78FFFFFF"
+                android:centerColor="#1EFFFFFF"
+                android:endColor="#4800E5FF" />
+            <corners android:radius="26dp" />
         </shape>
     </item>
-    <!-- Ultra-transparent liquid glass body -->
-    <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+    <!-- Ultra-transparent multi-tone frosted glass body -->
+    <item android:left="1.2dp" android:top="1.2dp" android:right="1.2dp" android:bottom="1.2dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
-                android:startColor="#24FFFFFF"
-                android:centerColor="#120E1528"
-                android:endColor="#1A090D18" />
-            <corners android:radius="23dp" />
+                android:startColor="#34FFFFFF"
+                android:centerColor="#160F172E"
+                android:endColor="#220A0F1F" />
+            <corners android:radius="25dp" />
+        </shape>
+    </item>
+    <!-- Subtle top glossy specular reflection strip -->
+    <item android:left="18dp" android:top="1.2dp" android:right="18dp" android:bottom="0dp" android:gravity="top" android:height="2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="#00FFFFFF"
+                android:centerColor="#85FFFFFF"
+                android:endColor="#00FFFFFF" />
+            <corners android:radius="2dp" />
         </shape>
     </item>
 </layer-list>

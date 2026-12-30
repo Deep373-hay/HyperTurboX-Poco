@@ -305,6 +305,12 @@ class SeedVcClient(private val context: Context) {
                         }
                     }
                 }
+                if (currentEvent == "complete" && dataBuf.isNotEmpty()) {
+                    return extractAudioUrlFromOutput(baseUrl, dataBuf.toString())
+                }
+                if (currentEvent == "error" && dataBuf.isNotEmpty()) {
+                    throw Exception("ZeroGPU busy or quota limit: $dataBuf")
+                }
             }
             throw Exception("সার্ভার থেকে অডিও রেসপন্স আসেনি (কিউ/লিমিট শেষ হতে পারে)")
         } finally {

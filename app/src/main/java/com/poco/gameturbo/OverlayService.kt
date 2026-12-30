@@ -76,6 +76,7 @@ class OverlayService : Service() {
     private var sidebarParams: WindowManager.LayoutParams? = null
 
     private var pingCounter = 0
+    private var toastHideRunnable: Runnable? = null
 
     private val updateRunnable = object : Runnable {
         override fun run() {
@@ -143,12 +144,18 @@ class OverlayService : Service() {
                     setupHudOverlay()
                     setupTimerOverlay()
                     setupEdgeHandle()
+                    if (edgeHandleView == null) {
+                        isRunning = false
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     handler.post(updateRunnable)
                 } else {
                     syncColorOverlay()
                     syncCrosshairOverlay()
                     syncHudOverlay()
                     syncTimerOverlay()
+                    syncEdgeHandle()
                     refreshSidebarVisuals()
                 }
             }
@@ -420,9 +427,21 @@ class OverlayService : Service() {
             }
         }
 
-        safeAddView(handle, params)
-        edgeHandleView = handle
-        edgeHandleParams = params
+        if (safeAddView(handle, params)) {
+            edgeHandleView = handle
+            edgeHandleParams = params
+        }
+    }
+
+    private fun applyPanelGlassAlpha(view: View) {
+        val bg = view.background?.mutate()
+        if (bg is android.graphics.drawable.LayerDrawable) {
+            val fill = bg.findDrawableByLayerId(R.id.gt_panel_fill)
+            if (fill is android.graphics.drawable.GradientDrawable) {
+                val a = (prefs.overlayPanelAlpha * 255 / 100).coerceIn(112, 240)
+                fill.setColor(Color.argb(a, 14, 18, 32))
+            }
+        }
     }
 
     private fun syncEdgeHandle() {
@@ -437,7 +456,7 @@ class OverlayService : Service() {
         sidebarView?.let { sv ->
             val sp = sidebarParams ?: return@let
             sp.gravity = Gravity.CENTER_VERTICAL or if (handleOnRight) Gravity.END else Gravity.START
-            sv.background?.alpha = (prefs.overlayPanelAlpha * 255 / 100).coerceIn(115, 245)
+            applyPanelGlassAlpha(sv)
             safeUpdateLayout(sv, sp)
         }
     }
@@ -452,7 +471,7 @@ class OverlayService : Service() {
         if (sidebarView != null) return
         handleOnRight = prefs.overlayOnRight
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_sidebar, null)
-        view.background?.alpha = (prefs.overlayPanelAlpha * 255 / 100).coerceIn(115, 245)
+        applyPanelGlassAlpha(view)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -469,17 +488,21 @@ class OverlayService : Service() {
         bindVoiceSubPanel(view)
         bindColorSubPanel(view)
 
-        view.translationX = (if (handleOnRight) dp(240) else -dp(240)).toFloat()
+        view.translationX = (if (handleOnRight) dp(220) else -dp(220)).toFloat()
+        view.scaleX = 0.94f
+        view.scaleY = 0.94f
         view.alpha = 0.0f
-        safeAddView(view, params)
+        if (!safeAddView(view, params)) return
         sidebarView = view
         sidebarParams = params
 
         view.animate()
             .translationX(0f)
+            .scaleX(1f)
+            .scaleY(1f)
             .alpha(1f)
-            .setDuration(200L)
-            .setInterpolator(DecelerateInterpolator())
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator(1.6f))
             .start()
 
         refreshSidebarVisuals()
@@ -491,9 +514,11 @@ class OverlayService : Service() {
         sidebarView = null
         sidebarParams = null
         view.animate()
-            .translationX((if (handleOnRight) dp(240) else -dp(240)).toFloat())
+            .translationX((if (handleOnRight) dp(220) else -dp(220)).toFloat())
+            .scaleX(0.94f)
+            .scaleY(0.94f)
             .alpha(0f)
-            .setDuration(150L)
+            .setDuration(160L)
             .withEndAction { safeRemoveView(view) }
             .start()
     }
@@ -502,11 +527,26 @@ class OverlayService : Service() {
         val main = root.findViewById<View>(R.id.panelMain)
         val voice = root.findViewById<View>(R.id.panelVoice)
         val color = root.findViewById<View>(R.id.panelColor)
-        main.visibility = if (panel == "main") View.VISIBLE else View.GONE
-        voice.visibility = if (panel == "voice") View.VISIBLE else View.GONE
-        color.visibility = if (panel == "color") View.VISIBLE else View.GONE
-        if (panel == "voice") renderOverlayVoiceGrid(root)
-        if (panel == "color") renderOverlayColorGrid(root)
+        val target = when (panel) {
+            "voice" -> { renderOverlayVoiceGrid(root); voice }
+            "color" -> { renderOverlayColorGrid(root); color }
+            else -> main
+        }
+        for (p in listOf(main, voice, color)) {
+            if (p === target) {
+                p.alpha = 0f
+                p.translationX = if (panel == "main") -dp(18).toFloat() else dp(18).toFloat()
+                p.visibility = View.VISIBLE
+                p.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            } else {
+                p.visibility = View.GONE
+            }
+        }
     }
 
     private fun bindMainGridActions(view: View) {
@@ -856,10 +896,19 @@ class OverlayService : Service() {
         seekTint.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
+                if (progress > 0) {
+                    prefs.colorEnabled = true
+                    if (prefs.colorPreset == ColorPreset.OFF.id) {
+                        prefs.colorPreset = ColorPreset.CODM_PRO.id
+                        renderOverlayColorGrid(view)
+                    }
+                    btnToggle.text = "ON"
+                    btnToggle.setTextColor(Color.parseColor("#FFD52E"))
+                }
                 prefs.colorIntensity = progress
-                if (progress > 0 && !prefs.colorEnabled) prefs.colorEnabled = true
                 tvTint.text = "Color Intensity: $progress%"
                 syncColorOverlay()
+                refreshSidebarVisuals()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -870,10 +919,19 @@ class OverlayService : Service() {
         seekLift.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
+                if (progress > 0) {
+                    prefs.colorEnabled = true
+                    if (prefs.colorPreset == ColorPreset.OFF.id) {
+                        prefs.colorPreset = ColorPreset.SHADOW_LIFT.id
+                        renderOverlayColorGrid(view)
+                    }
+                    btnToggle.text = "ON"
+                    btnToggle.setTextColor(Color.parseColor("#FFD52E"))
+                }
                 prefs.shadowLift = progress
-                if (progress > 0 && !prefs.colorEnabled) prefs.colorEnabled = true
                 tvLift.text = "Shadow Lift (অন্ধকার স্পষ্ট): $progress%"
                 syncColorOverlay()
+                refreshSidebarVisuals()
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -1008,48 +1066,59 @@ class OverlayService : Service() {
 
     private fun showGtToast(msg: String) {
         val tv = sidebarView?.findViewById<TextView>(R.id.tvGtToast) ?: return
+        toastHideRunnable?.let { handler.removeCallbacks(it) }
         tv.text = msg
+        tv.alpha = 0f
         tv.visibility = View.VISIBLE
-        handler.postDelayed({ tv.visibility = View.GONE }, 2800L)
+        tv.animate().alpha(1f).setDuration(140L).start()
+        val r = Runnable {
+            tv.animate().alpha(0f).setDuration(180L).withEndAction {
+                tv.visibility = View.GONE
+            }.start()
+        }
+        toastHideRunnable = r
+        handler.postDelayed(r, 2600L)
     }
 
     private fun updateTelemetryViews() {
-        val snap = monitor.readSnapshot()
-        val pingText = if (snap.pingMs > 0) "${snap.pingMs} ms" else "-- ms"
-        val pingColor = when {
-            snap.pingMs in 1..60 -> getColor(R.color.neon_green)
-            snap.pingMs in 61..120 -> getColor(R.color.neon_amber)
-            snap.pingMs > 120 -> getColor(R.color.neon_red)
-            else -> Color.WHITE
-        }
-        val tempColor = when {
-            snap.batteryTempC < 38f -> getColor(R.color.neon_green)
-            snap.batteryTempC < 42f -> getColor(R.color.neon_amber)
-            else -> getColor(R.color.neon_red)
-        }
+        monitor.readSnapshotAsync { snap ->
+            if (!isRunning) return@readSnapshotAsync
+            val pingText = if (snap.pingMs > 0) "${snap.pingMs} ms" else "-- ms"
+            val pingColor = when {
+                snap.pingMs in 1..60 -> getColor(R.color.neon_green)
+                snap.pingMs in 61..120 -> getColor(R.color.neon_amber)
+                snap.pingMs > 120 -> getColor(R.color.neon_red)
+                else -> Color.WHITE
+            }
+            val tempColor = when {
+                snap.batteryTempC < 38f -> getColor(R.color.neon_green)
+                snap.batteryTempC < 42f -> getColor(R.color.neon_amber)
+                else -> getColor(R.color.neon_red)
+            }
 
-        hudView?.let { h ->
-            h.findViewById<TextView>(R.id.tvHudFps).text = "${snap.fps}/${snap.displayHz} FPS"
-            h.findViewById<TextView>(R.id.tvHudTemp).apply {
-                text = String.format("%.1f°C", snap.batteryTempC)
-                setTextColor(tempColor)
+            hudView?.let { h ->
+                h.findViewById<TextView>(R.id.tvHudFps).text = "${snap.fps}/${snap.displayHz} FPS"
+                h.findViewById<TextView>(R.id.tvHudTemp).apply {
+                    text = String.format("%.1f°C", snap.batteryTempC)
+                    setTextColor(tempColor)
+                }
+                h.findViewById<TextView>(R.id.tvHudRam).text = "RAM ${snap.ramPercent}%"
+                h.findViewById<TextView>(R.id.tvHudPing).apply {
+                    text = pingText
+                    setTextColor(pingColor)
+                }
             }
-            h.findViewById<TextView>(R.id.tvHudRam).text = "RAM ${snap.ramPercent}%"
-            h.findViewById<TextView>(R.id.tvHudPing).apply {
-                text = pingText
-                setTextColor(pingColor)
-            }
-        }
 
-        sidebarView?.let { s ->
-            s.findViewById<TextView>(R.id.tvGtTelemetryTop).text =
-                String.format("%d FPS • %.0f°C ▸", snap.fps, snap.batteryTempC)
-            s.findViewById<TextView>(R.id.tvTilePingVal).apply {
-                text = if (snap.pingMs > 0) "${snap.pingMs}" else "--"
-                setTextColor(pingColor)
+            sidebarView?.let { s ->
+                s.findViewById<TextView>(R.id.tvGtTelemetryTop).text =
+                    String.format("%d FPS • %.0f°C ▸", snap.fps, snap.batteryTempC)
+                s.findViewById<TextView>(R.id.tvTilePingVal).apply {
+                    text = if (snap.pingMs > 0) "${snap.pingMs}" else "--"
+                    setTextColor(pingColor)
+                }
+                s.findViewById<TextView>(R.id.tvGtFooterStats).text =
+                    String.format("Free RAM: %.1f GB • Batt %d%%", snap.ramFreeMb / 1024f, snap.batteryPercent)
             }
-            s.findViewById<TextView>(R.id.tvGtFooterStats).text =
-                String.format("Free RAM: %.1f GB • Batt %d%%", snap.ramFreeMb / 1024f, snap.batteryPercent)
         }
     }
 
@@ -1091,8 +1160,11 @@ class OverlayService : Service() {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    params.x = initX + if ((params.gravity and Gravity.END) == Gravity.END) -dx else dx
-                    params.y = (initY + dy).coerceAtLeast(0)
+                    val maxW = (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(100)
+                    val maxH = (resources.displayMetrics.heightPixels - view.height).coerceAtLeast(100)
+                    val nextX = initX + if ((params.gravity and Gravity.END) == Gravity.END) -dx else dx
+                    params.x = nextX.coerceIn(0, maxW)
+                    params.y = (initY + dy).coerceIn(0, maxH)
                     safeUpdateLayout(view, params)
                     true
                 }
@@ -1107,8 +1179,13 @@ class OverlayService : Service() {
         }
     }
 
-    private fun safeAddView(view: View, params: WindowManager.LayoutParams) {
-        try { windowManager.addView(view, params) } catch (_: Exception) {}
+    private fun safeAddView(view: View, params: WindowManager.LayoutParams): Boolean {
+        return try {
+            windowManager.addView(view, params)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun safeUpdateLayout(view: View, params: WindowManager.LayoutParams) {
@@ -1125,7 +1202,7 @@ class OverlayService : Service() {
         isRunning = false
         handler.removeCallbacksAndMessages(null)
         voiceEngine.release()
-        monitor.stopFpsTracking()
+        monitor.shutdown()
         sidebarView?.let { safeRemoveView(it) }
         edgeHandleView?.let { safeRemoveView(it) }
         hudView?.let { safeRemoveView(it) }

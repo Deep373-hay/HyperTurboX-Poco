@@ -40,25 +40,25 @@ jobs:
         run: gradle assembleRelease
       - name: Rename and Verify APK Signature
         run: |
-          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.5.0.apk
+          cp app/build/outputs/apk/release/app-release.apk HyperTurboX-v1.6.0.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.5.0.apk
+          "$APKSIGNER" verify --verbose --print-certs HyperTurboX-v1.6.0.apk
       - name: Clean up Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/hyperturbo-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HyperTurboX-v1.5.0-apk
-          path: HyperTurboX-v1.5.0.apk
-      - name: Publish APK to GitHub Release v1.5.0
+          name: HyperTurboX-v1.6.0-apk
+          path: HyperTurboX-v1.6.0.apk
+      - name: Publish APK to GitHub Release v1.6.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.5.0 >/dev/null 2>&1; then
-            gh release upload v1.5.0 HyperTurboX-v1.5.0.apk --clobber
+          if gh release view v1.6.0 >/dev/null 2>&1; then
+            gh release upload v1.6.0 HyperTurboX-v1.6.0.apk --clobber
           else
-            gh release create v1.5.0 HyperTurboX-v1.5.0.apk \
-              --title "HyperTurbo X v1.5.0 — Smart AI Assistant + Full Theme & Overlay Customizer" \
-              --notes "1) Smart AI Assistant right on the Games Dashboard: type in English, Bengali, or Banglish (e.g. 'CODM dark map enemy spot + red dot', 'Phone gorom ho6e battery save', 'Gold theme + more glass', 'Overlay right side') — works instantly offline AND supports an optional private Gemini API key in Setup. 2) Full Theme, Glass & Overlay Customizer: 6 live Accent Theme colors, Aurora Glass Glow slider, Left/Right Slide Handle toggle, Overlay Panel Opacity slider, Handle Width & Opacity sliders. 3) Includes Seed-VC AI Zero-Shot Voice Conversion (V1/V2 Gradio 5 API), 8 zero-echo Anime vocal profiles, Color Enhance Pro, Crosshair & persistent release signing for automatic in-app updates!"
+            gh release create v1.6.0 HyperTurboX-v1.6.0.apk \
+              --title "HyperTurbo X v1.6.0 — Zero-Lag 120Hz, Bug Fixes, Fixed AI & Ultra Liquid Glass" \
+              --notes "1) Performance & Lag Fixes: Eliminated per-frame RenderEffect blur and RadialGradient allocations in GlassAmbientView (direct HWUI 120Hz draw), moved SystemMonitor telemetry (/sys CPU, battery, RAM) and installed games loading off the main thread, and throttled SeekBar overlay IPC refreshes. 2) Bug Fixes: Fixed HyperAiAssistant substring bug (word-boundary regex so 'aim off'/'color off' no longer trigger Free Fire/CODM modes), added isSyncingUi guard to eliminate recursive listener storms, auto-started OverlayService when toggling Crosshair/Color/HUD ON, added Gemini 2.5 Flash fallback with clear error reporting, fixed Seed-VC trailing SSE event EOF drop, fixed OverlayService panel fill alpha (text stays sharp), toast queue cancellation, slider preset auto-activation, screen-bounds clamping on dragged HUD/Timer, and safeAddView checks. 3) Animations & Ultra Liquid Glass: Launch entrance, silky tab transitions (alpha + slide + scale), pulsing LIVE badge, staggered game cards, tactile bounce presses, animated overlay panel/sub-panel slides, and brighter rim-lit frosted liquid glass drawables. Persistent release signing preserved for seamless in-app auto-updates!"
           fi

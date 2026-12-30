@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
+    <item android:id="@+id/gt_panel_rim">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="135"
-                android:startColor="#55FFFFFF"
-                android:centerColor="#20FFFFFF"
-                android:endColor="#45FFD52E" />
+                android:startColor="#88FFFFFF"
+                android:centerColor="#28FFFFFF"
+                android:endColor="#66FFD52E" />
             <corners android:radius="28dp" />
         </shape>
     </item>
-    <item android:left="1.2dp" android:top="1.2dp" android:right="1.2dp" android:bottom="1.2dp">
+    <item android:id="@+id/gt_panel_fill" android:left="1.2dp" android:top="1.2dp" android:right="1.2dp" android:bottom="1.2dp">
         <shape android:shape="rectangle">
             <solid android:color="#A810141F" />
             <corners android:radius="27dp" />

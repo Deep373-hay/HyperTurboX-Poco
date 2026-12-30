@@ -1,35 +1,53 @@
 package com.poco.gameturbo
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
-import android.graphics.RenderEffect
 import android.graphics.Shader
-import android.os.Build
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Dynamic cosmic aurora mesh background driven by user themeAccentHex & glassGlowPercent.
- * Uses native Android 12+ RenderEffect GPU blur on Poco X7 Pro HyperOS.
+ * Silky 120Hz zero-allocation cosmic aurora canvas for liquid glassmorphism.
+ * Shaders are pre-built ONLY in onSizeChanged()/applyTheme() — ZERO allocations
+ * and ZERO expensive per-frame RenderEffect blur passes during scrolling!
+ * Gentle floating motion runs purely via cheap hardware-cached matrix/position shifts.
  */
 class GlassAmbientView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
     private var accentColor: Int = Color.parseColor("#00E5FF")
-    private var glowScale: Float = 0.70f
+    private var glowScale: Float = 0.78f
+
+    private var phase = 0f
+    private var animator: ValueAnimator? = null
+
+    private data class OrbSpec(
+        val bx: Float,
+        val by: Float,
+        val radiusRatio: Float,
+        val color: Int,
+        val baseAlpha: Int,
+        val driftX: Float,
+        val driftY: Float,
+        val freq: Float
+    )
+
+    private val paints = Array(5) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private var specs: List<OrbSpec> = emptyList()
+    private var cachedW = 0f
+    private var cachedH = 0f
 
     init {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            setRenderEffect(RenderEffect.createBlurEffect(42f, 42f, Shader.TileMode.CLAMP))
-        }
+        rebuildSpecs()
     }
 
     fun applyTheme(accentHex: String, glowPercent: Int) {
@@ -39,46 +57,99 @@ class GlassAmbientView @JvmOverloads constructor(
             Color.parseColor("#00E5FF")
         }
         glowScale = (glowPercent.coerceIn(15, 100) / 100f)
+        rebuildSpecs()
+        if (cachedW > 0f && cachedH > 0f) {
+            rebuildShaders(cachedW, cachedH)
+        }
         invalidate()
     }
 
+    fun startAmbientAnimation() {
+        if (animator?.isRunning == true) return
+        animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+            duration = 16000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    fun stopAmbientAnimation() {
+        animator?.cancel()
+        animator = null
+    }
+
+    private fun rebuildSpecs() {
+        specs = listOf(
+            OrbSpec(0.16f, 0.10f, 0.85f, accentColor, 165, 0.06f, 0.04f, 1f),
+            OrbSpec(0.90f, 0.24f, 0.78f, Color.parseColor("#8B5CF6"), 148, -0.05f, 0.06f, 1f),
+            OrbSpec(0.08f, 0.56f, 0.70f, Color.parseColor("#FF2E88"), 108, 0.05f, -0.05f, 2f),
+            OrbSpec(0.88f, 0.78f, 0.76f, accentColor, 128, -0.06f, -0.04f, 1f),
+            OrbSpec(0.36f, 0.96f, 0.66f, Color.parseColor("#00E676"), 118, 0.07f, -0.03f, 1f)
+        )
+    }
+
     private fun withGlow(color: Int, baseAlpha: Int): Int {
-        val a = (baseAlpha * glowScale).toInt().coerceIn(10, 220)
+        val a = (baseAlpha * glowScale).toInt().coerceIn(14, 235)
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    private fun rebuildShaders(w: Float, h: Float) {
+        for (i in specs.indices) {
+            val s = specs[i]
+            val r = w * s.radiusRatio
+            val cCenter = withGlow(s.color, s.baseAlpha)
+            val cMid = withGlow(s.color, (s.baseAlpha * 0.42f).toInt())
+            // Centered at (0,0) so onDraw only translates canvas (ZERO allocations per frame!)
+            paints[i].shader = RadialGradient(
+                0f, 0f, r,
+                intArrayOf(cCenter, cMid, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        cachedW = w.toFloat()
+        cachedH = h.toFloat()
+        if (cachedW > 0f && cachedH > 0f) {
+            rebuildShaders(cachedW, cachedH)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startAmbientAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAmbientAnimation()
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val w = cachedW
+        val h = cachedH
         if (w <= 0f || h <= 0f) return
 
-        canvas.drawColor(Color.parseColor("#05070E"))
+        canvas.drawColor(Color.parseColor("#04060C"))
 
-        // Primary user-accent aurora orb
-        drawOrb(canvas, w * 0.14f, h * 0.08f, w * 0.82f, withGlow(accentColor, 130))
-        // Secondary violet nebula orb
-        drawOrb(canvas, w * 0.92f, h * 0.22f, w * 0.74f, withGlow(Color.parseColor("#7C3AED"), 115))
-        // Mid-left warm rose glow
-        drawOrb(canvas, w * 0.10f, h * 0.56f, w * 0.66f, withGlow(Color.parseColor("#FF2E88"), 82))
-        // Lower-right accent echo orb
-        drawOrb(canvas, w * 0.88f, h * 0.78f, w * 0.72f, withGlow(accentColor, 95))
-        // Bottom emerald glow under floating dock
-        drawOrb(canvas, w * 0.35f, h * 0.96f, w * 0.62f, withGlow(Color.parseColor("#00E676"), 88))
-
-        tintPaint.color = Color.argb((28 * glowScale).toInt(), 255, 255, 255)
-        canvas.drawCircle(w * 0.5f, h * 0.35f, w * 0.45f, tintPaint)
-    }
-
-    private fun drawOrb(canvas: Canvas, cx: Float, cy: Float, radius: Float, centerColor: Int) {
-        orbPaint.shader = RadialGradient(
-            cx,
-            cy,
-            radius,
-            intArrayOf(centerColor, Color.TRANSPARENT),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, radius, orbPaint)
+        for (i in specs.indices) {
+            val s = specs[i]
+            val cx = w * (s.bx + s.driftX * sin((phase * s.freq + i * 1.1f).toDouble()).toFloat())
+            val cy = h * (s.by + s.driftY * cos((phase * s.freq + i * 0.9f).toDouble()).toFloat())
+            val r = w * s.radiusRatio
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.drawCircle(0f, 0f, r, paints[i])
+            canvas.restore()
+        }
     }
 }
